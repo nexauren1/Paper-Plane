@@ -5,7 +5,14 @@ import 'package:flutter/material.dart';
 class PaperPlaneLocale {
   PaperPlaneLocale._();
 
-  static const supportedLanguages = <String>{'pt', 'en', 'es', 'fr', 'de'};
+  static const supportedLanguages = <String>{
+    'af', 'ar', 'az', 'bn', 'bs', 'bg', 'ca', 'cs', 'cy', 'da', 'de', 'el',
+    'en', 'es', 'et', 'fa', 'fi', 'fr', 'ga', 'gl', 'gu', 'he', 'hi', 'hr',
+    'hu', 'id', 'is', 'it', 'ja', 'jv', 'ka', 'kk', 'km', 'kn', 'ko', 'lo',
+    'lt', 'lv', 'mk', 'ml', 'mn', 'mr', 'ms', 'my', 'ne', 'nl', 'no', 'pa',
+    'pl', 'ps', 'pt', 'ro', 'ru', 'si', 'sk', 'sl', 'sq', 'sr', 'sv', 'sw',
+    'ta', 'th', 'tl', 'tr', 'uk', 'ur', 'uz', 'vi', 'xh', 'yo', 'zh', 'zu',
+  };
 
   static Locale _deviceLocale() {
     final language = WidgetsBinding.instance.platformDispatcher.locale.languageCode.toLowerCase();
@@ -25,7 +32,13 @@ class PaperPlaneLocale {
   }
 
   static String translate(String source, [String? language]) {
-    final code = language ?? current.value.languageCode;
+    final requestedCode = language ?? current.value.languageCode;
+    // The full content-translation catalogue is larger than the hand-translated
+    // launch UI dictionary. Until a locale has its own UI copy, use English
+    // consistently rather than mixing untranslated Portuguese labels.
+    final code = const {'pt', 'en', 'es', 'fr', 'de'}.contains(requestedCode)
+        ? requestedCode
+        : 'en';
     final values = _translations[source];
     if (values != null) {
       final index = const {'en': 0, 'es': 1, 'fr': 2, 'de': 3}[code];
