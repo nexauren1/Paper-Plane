@@ -496,7 +496,9 @@ class PaperPlaneApi {
         'Content-Type': 'application/json',
       },
       body: jsonEncode({
-        'sourceLanguage': 'pt',
+        // For non-manually-translated locales, PlaneText supplies the
+        // English fallback while its machine translation is loading.
+        'sourceLanguage': 'en',
         'language': language,
         'texts': texts.take(40).toList(),
       }),
