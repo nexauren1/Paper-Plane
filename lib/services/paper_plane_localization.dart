@@ -108,7 +108,7 @@ class PaperPlaneLocale {
       }
       _translationRetryAfter.remove(language);
       machineTranslationRevision.value++;
-    } catch (error) {
+    } catch (_) {
       _pendingMachineTranslations.putIfAbsent(language, () => <String>{}).addAll(batch);
       _translationRetryAfter[language] = DateTime.now().add(const Duration(seconds: 25));
     } finally {
@@ -1691,6 +1691,7 @@ class PlaneText extends StatelessWidget {
         if (textSpan != null) {
           return Text.rich(
             _translateSpan(textSpan!, language),
+            key: ValueKey<int>(revision),
             style: style,
             strutStyle: strutStyle,
             textAlign: textAlign,
@@ -1708,6 +1709,7 @@ class PlaneText extends StatelessWidget {
         }
         return Text(
           PaperPlaneLocale.translate(data ?? '', language),
+          key: ValueKey<int>(revision),
           style: style,
           strutStyle: strutStyle,
           textAlign: textAlign,
