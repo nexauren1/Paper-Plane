@@ -4835,6 +4835,10 @@ class _OpenSkyPageState extends State<OpenSkyPage> {
                                               const SizedBox(height: 7),
                                               const PlaneText('A resposta está retida para revisão de segurança.',
                                                 style: TextStyle(color: Color(0xFFFFD978), fontSize: 9, fontWeight: FontWeight.w700)),
+                                            ] else if (item['is_own'] == 1 && item['moderation_state'] == 'UNSAFE') ...[
+                                              const SizedBox(height: 7),
+                                              const PlaneText('A resposta foi removida pelo filtro de segurança e não está visível para outras pessoas.',
+                                                style: TextStyle(color: Color(0xFFFF9DAD), fontSize: 9, fontWeight: FontWeight.w700)),
                                             ],
                                             const SizedBox(height: 5),
                                             PlaneText(_timeAgo(item['created_at']?.toString()), style: const TextStyle(color: Colors.white38, fontSize: 9)),
