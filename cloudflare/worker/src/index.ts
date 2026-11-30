@@ -962,40 +962,60 @@ async function processPendingAirplane(airplaneId: string, env: Env): Promise<boo
   return true;
 }
 
+async function processPendingPublicReply(replyId: string, env: Env): Promise<void> {
+  const reply = await env.DB.prepare(
+    "SELECT id, message_text FROM public_replies WHERE id = ? AND moderation_state = 'PENDING' LIMIT 1",
+  ).bind(replyId).first<{ id: string; message_text: string }>();
+  if (!reply) return;
+  const moderation = await moderate(env, reply.message_text);
+  if (moderation.state === "TEMPORARY_UNAVAILABLE") return;
+  const state = moderation.state === "SAFE" ? "SAFE" : "REVIEW";
+  await env.DB.prepare(
+    "UPDATE public_replies SET moderation_state = ? WHERE id = ? AND moderation_state = 'PENDING'",
+  ).bind(state, reply.id).run();
+}
+
 async function processPendingPublicReplies(env: Env): Promise<void> {
   const pending = await env.DB.prepare(
-    "SELECT id, message_text FROM public_replies WHERE moderation_state = 'PENDING' ORDER BY created_at ASC LIMIT 40",
-  ).all<{ id: string; message_text: string }>();
+    "SELECT id FROM public_replies WHERE moderation_state = 'PENDING' ORDER BY created_at ASC LIMIT 40",
+  ).all<{ id: string }>();
   for (const reply of pending.results ?? []) {
-    const moderation = await moderate(env, reply.message_text);
-    if (moderation.state === "TEMPORARY_UNAVAILABLE") continue;
-    const state = moderation.state === "SAFE" ? "SAFE" : "REVIEW";
-    await env.DB.prepare(
-      "UPDATE public_replies SET moderation_state = ? WHERE id = ? AND moderation_state = 'PENDING'",
-    ).bind(state, reply.id).run();
+    await processPendingPublicReply(reply.id, env);
+  }
+}
+
+async function processPendingChatMessage(messageId: string, env: Env): Promise<void> {
+  const message = await env.DB.prepare(
+    "SELECT id, conversation_id, sender_uid, message_text FROM chat_messages WHERE id = ? AND moderation_state = 'PENDING' LIMIT 1",
+  ).bind(messageId).first<{
+    id: string; conversation_id: string; sender_uid: string; message_text: string;
+  }>();
+  if (!message) return;
+
+  const moderation = await moderate(env, message.message_text);
+  if (moderation.state === "TEMPORARY_UNAVAILABLE") return;
+  const state = moderation.state === "SAFE" ? "SAFE" : "UNSAFE";
+  const update = await env.DB.prepare(
+    "UPDATE chat_messages SET moderation_state = ?, moderation_categories = ? WHERE id = ? AND moderation_state = 'PENDING'",
+  ).bind(state, JSON.stringify(moderation.categories ?? []), message.id).run();
+
+  if (state === "SAFE" && (update.meta?.changes ?? 0) === 1) {
+    const conversation = await env.DB.prepare(
+      "SELECT user_a, user_b FROM conversations WHERE id = ? AND kind = 'CHAT' LIMIT 1",
+    ).bind(message.conversation_id).first<{ user_a: string; user_b: string }>();
+    if (conversation) {
+      const recipient = conversation.user_a === message.sender_uid ? conversation.user_b : conversation.user_a;
+      await notifyChatMessage(recipient, message.conversation_id, env);
+    }
   }
 }
 
 async function processPendingChatMessages(env: Env): Promise<void> {
   const pending = await env.DB.prepare(
-    "SELECT id, conversation_id, sender_uid, message_text FROM chat_messages WHERE moderation_state = 'PENDING' ORDER BY created_at ASC LIMIT 40",
-  ).all<{ id: string; conversation_id: string; sender_uid: string; message_text: string }>();
+    "SELECT id FROM chat_messages WHERE moderation_state = 'PENDING' ORDER BY created_at ASC LIMIT 40",
+  ).all<{ id: string }>();
   for (const message of pending.results ?? []) {
-    const moderation = await moderate(env, message.message_text);
-    if (moderation.state === "TEMPORARY_UNAVAILABLE") continue;
-    const state = moderation.state === "SAFE" ? "SAFE" : "UNSAFE";
-    const update = await env.DB.prepare(
-      "UPDATE chat_messages SET moderation_state = ?, moderation_categories = ? WHERE id = ? AND moderation_state = 'PENDING'",
-    ).bind(state, JSON.stringify(moderation.categories ?? []), message.id).run();
-    if (state === "SAFE" && (update.meta?.changes ?? 0) === 1) {
-      const conversation = await env.DB.prepare(
-        "SELECT user_a, user_b FROM conversations WHERE id = ? AND kind = 'CHAT' LIMIT 1",
-      ).bind(message.conversation_id).first<{ user_a: string; user_b: string }>();
-      if (conversation) {
-        const recipient = conversation.user_a === message.sender_uid ? conversation.user_b : conversation.user_a;
-        await notifyChatMessage(recipient, message.conversation_id, env);
-      }
-    }
+    await processPendingChatMessage(message.id, env);
   }
 }
 
@@ -2006,29 +2026,26 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     ).bind(uid).first<{ count: number }>();
     if (Number(recent?.count ?? 0) >= 40) return json({ error: "CHAT_RATE_LIMIT" }, 429);
 
-    const moderation = await moderate(env, message);
     const sender = await requireUser(uid, env);
     const languageTag = normalizeLanguage(body.language) ?? normalizeLanguage(sender?.preferred_language) ?? "pt";
     const id = uuid();
     const createdAt = isoNow();
-    const moderationState = moderation.state === "SAFE" ? "SAFE" : "PENDING";
     await env.DB.batch([
       env.DB.prepare(
-        "INSERT INTO chat_messages(id, conversation_id, sender_uid, message_text, message_language_tag, moderation_state, moderation_categories, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      ).bind(id, conversation.id, uid, message, languageTag, moderationState,
-        JSON.stringify(moderation.categories ?? []), createdAt),
+        "INSERT INTO chat_messages(id, conversation_id, sender_uid, message_text, message_language_tag, moderation_state, moderation_categories, created_at) VALUES (?, ?, ?, ?, ?, 'PENDING', '[]', ?)",
+      ).bind(id, conversation.id, uid, message, languageTag, createdAt),
       env.DB.prepare(
         "UPDATE conversations SET last_message_at = ?, hidden_at_a = CASE WHEN user_a = ? THEN NULL ELSE hidden_at_a END, hidden_at_b = CASE WHEN user_b = ? THEN NULL ELSE hidden_at_b END WHERE id = ?",
       ).bind(createdAt, uid, uid, conversation.id),
     ]);
-    if (moderationState === "SAFE") ctx.waitUntil(notifyChatMessage(otherUid, conversation.id, env));
+    ctx.waitUntil(processPendingChatMessage(id, env));
     return json({
       message: {
         id, conversation_id: conversation.id, sender_uid: uid, message_text: message,
-        message_language_tag: languageTag, moderation_state: moderationState, created_at: createdAt,
+        message_language_tag: languageTag, moderation_state: "PENDING", created_at: createdAt,
       },
-      status: moderationState === "SAFE" ? "SENT" : "QUEUED",
-    }, moderationState === "SAFE" ? 201 : 202);
+      status: "QUEUED",
+    }, 202);
   }
 
   const airplaneDeleteMatch = path.match(/^\/v1\/airplanes\/([^/]+)$/);
@@ -3163,24 +3180,20 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
          (SELECT COUNT(*) FROM public_replies WHERE sender_uid = ? AND created_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')) AS count`,
     ).bind(uid, uid).first<{ count: number }>();
     if (Number(hourlyActivity?.count ?? 0) >= 10) return json({ error: "RATE_LIMIT_EXCEEDED" }, 429);
-    const moderation = await moderate(env, message);
     const id = uuid();
-    const moderationState = moderation.state === "SAFE" ? "SAFE"
-      : moderation.state === "TEMPORARY_UNAVAILABLE" ? "PENDING" : "REVIEW";
     try {
-      await env.DB.prepare("INSERT INTO public_replies(id, airplane_id, sender_uid, message_text, moderation_state) VALUES (?, ?, ?, ?, ?)")
-        .bind(id, publicRepliesMatch[1], uid, message, moderationState).run();
+      await env.DB.prepare("INSERT INTO public_replies(id, airplane_id, sender_uid, message_text, moderation_state) VALUES (?, ?, ?, ?, 'PENDING')")
+        .bind(id, publicRepliesMatch[1], uid, message).run();
     } catch (error) {
       const reason = String(error);
       if (reason.includes("PAPER_PLANE_RATE_LIMIT")) return json({ error: "RATE_LIMIT_EXCEEDED" }, 429);
       throw error;
     }
-    if (moderationState === "SAFE") return json({ id, status: "PUBLISHED" }, 201);
+    ctx.waitUntil(processPendingPublicReply(id, env));
     return json({
-      id, status: moderationState === "PENDING" ? "QUEUED" : "HELD_REVIEW",
-      message: moderationState === "PENDING"
-        ? "Reply received. Safety check will retry automatically."
-        : "Reply received and held for review.",
+      id,
+      status: "QUEUED",
+      message: "Reply received. It will appear after its safety check.",
     }, 202);
   }
 
