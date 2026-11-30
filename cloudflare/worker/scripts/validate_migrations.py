@@ -242,6 +242,18 @@ chat_message_columns = {
 }
 assert "message_language_tag" in chat_message_columns, "Missing full source-language tag on chat messages"
 
+assert {"moderation_state", "moderation_categories", "read_at"}.issubset(chat_message_columns), (
+    "Chat messages must support retryable moderation, moderation metadata and read receipts"
+)
+chat_moderation_sql = next(
+    row[0] for row in DB.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'chat_messages'"
+    ).fetchall()
+)
+assert "'PENDING'" in chat_moderation_sql and "'UNSAFE'" in chat_moderation_sql, (
+    "Chat moderation state must allow asynchronous pending and unsafe outcomes"
+)
+
 DB.execute(
     "UPDATE users SET declared_age_band = 'UNDER_18', profile_completed = 1 WHERE uid IN ('pilot-a','pilot-b')"
 )
