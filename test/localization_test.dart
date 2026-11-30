@@ -83,7 +83,7 @@ void main() {
   test('translates the full Home and composer messaging in every supported language', () {
     const strings = [
       'O teu mundo, a uma mensagem de distância.',
-      'Descobre pessoas, ideias e culturas em todo o mundo.',
+      'Descobre pessoas, mensagens e culturas em todo o mundo.',
       'Escreve uma mensagem e deixa-a voar pelo mundo.',
       'Ligações sem fronteiras',
       'Um avião pode aproximar pessoas de qualquer parte do mundo.',
@@ -145,12 +145,15 @@ void main() {
       expect(language, 'sw');
       return texts.map((value) => 'SW: $value').toList(growable: false);
     };
-    PaperPlaneLocale.setLanguage('sw');
-    expect(PaperPlaneLocale.translate('Ajuda e suporte', 'sw'), 'Help and support');
+    try {
+      PaperPlaneLocale.setLanguage('sw');
+      expect(PaperPlaneLocale.translate('Ajuda e suporte', 'sw'), 'Help and support');
 
-    await Future<void>.delayed(const Duration(milliseconds: 450));
-    expect(PaperPlaneLocale.translate('Ajuda e suporte', 'sw'), 'SW: Ajuda e suporte');
-    PaperPlaneLocale.machineTranslationLoader = null;
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      expect(PaperPlaneLocale.translate('Ajuda e suporte', 'sw'), 'SW: Ajuda e suporte');
+    } finally {
+      PaperPlaneLocale.machineTranslationLoader = null;
+    }
   });
 
   test('normalizes region-specific codes and accepts additional translation languages', () {
