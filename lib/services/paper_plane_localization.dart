@@ -265,6 +265,18 @@ class PaperPlaneLocale {
       'Ce message n’a pas été livré pour des raisons de sécurité.',
       'Diese Nachricht wurde aus Sicherheitsgründen nicht zugestellt.',
     ],
+    'A resposta está retida para revisão de segurança.': [
+      'This reply is held for a safety review.',
+      'Esta respuesta está retenida para una revisión de seguridad.',
+      'Cette réponse est retenue pour un contrôle de sécurité.',
+      'Diese Antwort wird zur Sicherheitsprüfung zurückgehalten.',
+    ],
+    'A tua resposta foi recebida. A verificação acontece em segundo plano; só aparece para as outras pessoas quando for aprovada.': [
+      'Your reply was received. It is being checked in the background and will appear to others once approved.',
+      'Tu respuesta fue recibida. Se está revisando en segundo plano y aparecerá para los demás cuando sea aprobada.',
+      'Ta réponse a été reçue. Elle est vérifiée en arrière-plan et ne sera visible par les autres qu’après approbation.',
+      'Deine Antwort ist eingegangen. Sie wird im Hintergrund geprüft und erscheint erst nach Freigabe für andere.',
+    ],
     'Abrir Chat': ['Open Chat', 'Abrir Chat', 'Ouvrir le Chat', 'Chat öffnen'],
     'Ver voo': ['View flight', 'Ver vuelo', 'Voir le vol', 'Flug ansehen'],
     'Início': ['Home', 'Inicio', 'Accueil', 'Startseite'],
@@ -1572,7 +1584,9 @@ class PlaneText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final language = Localizations.localeOf(context).languageCode;
+    // Use the app's selected locale directly. Non-manually-localized UI
+    // strings consistently fall back to English instead of the device locale.
+    final language = PaperPlaneLocale.current.value.languageCode;
     if (textSpan != null) {
       return Text.rich(
         _translateSpan(textSpan!, language),
