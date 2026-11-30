@@ -51,7 +51,21 @@ jobs:
               if marker < 0:
                   raise SystemExit("Invalid Android manifest.")
               content = content[:marker + 1] + "\n" + permission + content[marker + 1:]
-              manifest.write_text(content, encoding="utf-8")
+
+          invite_filter = """    <intent-filter android:autoVerify="true">
+                  <action android:name="android.intent.action.VIEW" />
+                  <category android:name="android.intent.category.DEFAULT" />
+                  <category android:name="android.intent.category.BROWSABLE" />
+                  <data android:scheme="https"
+                        android:host="paper-plane.nexaurenstore.workers.dev"
+                        android:pathPrefix="/invite" />
+              </intent-filter>"""
+          if 'android:host="paper-plane.nexaurenstore.workers.dev"' not in content:
+              if "</activity>" not in content:
+                  raise SystemExit("MainActivity closing tag was not found for App Links.")
+              content = content.replace("</activity>", invite_filter + "\n        </activity>", 1)
+
+          manifest.write_text(content, encoding="utf-8")
 
           icon = Path("android/app/src/main/res/drawable/ic_notification.xml")
           icon.parent.mkdir(parents=True, exist_ok=True)
