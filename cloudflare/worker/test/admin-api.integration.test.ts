@@ -205,13 +205,13 @@ describe("Paper Plane Admin API integration", () => {
     const postedReply = await api("sky-reader", "POST", "/v1/open-sky/open-sky-public/replies", {
       message: "A resposta pública está a funcionar.",
     });
-    expect(postedReply.status).toBe(201);
-    expect(postedReply.data.status).toBe("PUBLISHED");
+    expect(postedReply.status).toBe(202);
+    expect(postedReply.data.status).toBe("QUEUED");
     const persistedReply = await DB.prepare(
       "SELECT message_text, moderation_state FROM public_replies WHERE id = ?",
     ).bind(postedReply.data.id).first<{ message_text: string; moderation_state: string }>();
     expect(persistedReply?.message_text).toBe("A resposta pública está a funcionar.");
-    expect(persistedReply?.moderation_state).toBe("SAFE");
+    expect(["PENDING", "SAFE"]).toContain(persistedReply?.moderation_state);
 
     const firstPage = await api("sky-reader", "GET", "/v1/open-sky/open-sky-public/replies?page=0");
     expect(firstPage.status).toBe(200);
@@ -235,6 +235,62 @@ describe("Paper Plane Admin API integration", () => {
     const popular = await api("sky-reader", "GET", "/v1/open-sky?feed=POPULAR");
     expect(popular.status).toBe(200);
     expect(popular.data.items.some((item: any) => item.id === "open-sky-public")).toBe(true);
+  });
+
+  it("accepts messages immediately and keeps pending content private until moderation completes", async () => {
+    Object.defineProperty(testEnv, "AI", {
+      configurable: true,
+      value: { run: vi.fn().mockRejectedValue(new Error("Workers AI temporarily unavailable")) },
+    });
+
+    try {
+      const queuedReply = await api("sky-reader", "POST", "/v1/open-sky/open-sky-public/replies", {
+        message: "Resposta de teste enquanto a verificação está indisponível.",
+      });
+      expect(queuedReply.status).toBe(202);
+      expect(queuedReply.data.status).toBe("QUEUED");
+
+      const storedReply = await DB.prepare(
+        "SELECT moderation_state FROM public_replies WHERE id = ?",
+      ).bind(queuedReply.data.id).first<{ moderation_state: string }>();
+      expect(storedReply?.moderation_state).toBe("PENDING");
+
+      const senderReplies = await api("sky-reader", "GET", "/v1/open-sky/open-sky-public/replies");
+      expect(senderReplies.data.items.some((item: any) => item.id === queuedReply.data.id)).toBe(true);
+      const otherPilotReplies = await api("pilot-test", "GET", "/v1/open-sky/open-sky-public/replies");
+      expect(otherPilotReplies.data.items.some((item: any) => item.id === queuedReply.data.id)).toBe(false);
+
+      await DB.prepare("UPDATE users SET pilot_handle = ? WHERE uid = ?")
+        .bind("sky-author", "sky-author").run();
+      const openedChat = await api("sky-reader", "POST", "/v1/chats", { handle: "sky-author" });
+      expect(openedChat.status).toBe(201);
+      const conversationId = openedChat.data.conversation.id as string;
+
+      const queuedChatMessage = await api(
+        "sky-reader",
+        "POST",
+        `/v1/chats/${conversationId}/messages`,
+        { message: "Mensagem de teste enquanto a verificação está indisponível." },
+      );
+      expect(queuedChatMessage.status).toBe(202);
+      expect(queuedChatMessage.data.status).toBe("QUEUED");
+      expect(queuedChatMessage.data.message.moderation_state).toBe("PENDING");
+
+      const storedChatMessage = await DB.prepare(
+        "SELECT moderation_state FROM chat_messages WHERE id = ?",
+      ).bind(queuedChatMessage.data.message.id).first<{ moderation_state: string }>();
+      expect(storedChatMessage?.moderation_state).toBe("PENDING");
+
+      const senderChat = await api("sky-reader", "GET", `/v1/chats/${conversationId}`);
+      expect(senderChat.data.items.some((item: any) => item.id === queuedChatMessage.data.message.id)).toBe(true);
+      const recipientChat = await api("sky-author", "GET", `/v1/chats/${conversationId}`);
+      expect(recipientChat.data.items.some((item: any) => item.id === queuedChatMessage.data.message.id)).toBe(false);
+    } finally {
+      Object.defineProperty(testEnv, "AI", {
+        configurable: true,
+        value: { run: vi.fn().mockResolvedValue({ response: "safe" }) },
+      });
+    }
   });
 
   it("validates authentication and executes every Admin operation against local D1", async () => {
