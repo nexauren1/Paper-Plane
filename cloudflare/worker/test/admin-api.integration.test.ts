@@ -256,6 +256,11 @@ describe("Paper Plane Admin API integration", () => {
       expect(storedReply?.moderation_state).toBe("PENDING");
 
       const senderReplies = await api("sky-reader", "GET", "/v1/open-sky/open-sky-public/replies");
+      console.log("[pending-reply-read-debug]", {
+        replyId: queuedReply.data.id,
+        status: senderReplies.status,
+        data: senderReplies.data,
+      });
       expect(senderReplies.data.items.some((item: any) => item.id === queuedReply.data.id)).toBe(true);
       const otherPilotReplies = await api("pilot-test", "GET", "/v1/open-sky/open-sky-public/replies");
       expect(otherPilotReplies.data.items.some((item: any) => item.id === queuedReply.data.id)).toBe(false);
