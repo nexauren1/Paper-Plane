@@ -2,8 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import 'paper_plane_api.dart';
-
 /// Locale used by the customer-facing Paper Plane application.
 /// The Admin app remains independent and is intentionally not changed here.
 class PaperPlaneLocale {
@@ -26,11 +24,12 @@ class PaperPlaneLocale {
 
   static Locale _deviceLocale() {
     final language = WidgetsBinding.instance.platformDispatcher.locale.languageCode.toLowerCase();
-    return Locale(supportedLanguages.contains(language) ? language : 'pt');
+    return Locale(supportedLanguages.contains(language) ? language : 'en');
   }
 
   static final ValueNotifier<Locale> current = ValueNotifier<Locale>(_deviceLocale());
   static final ValueNotifier<int> machineTranslationRevision = ValueNotifier<int>(0);
+  static Future<List<String>> Function(List<String>, String)? machineTranslationLoader;
 
   static final Map<String, Map<String, String>> _machineTranslations =
       <String, Map<String, String>>{};
@@ -41,8 +40,8 @@ class PaperPlaneLocale {
   static bool _translationRequestRunning = false;
 
   static void _queueMachineTranslation(String source, String language) {
-    if (source.trim().isEmpty || source.length > 1000 ||
-        !supportedLanguages.contains(language)) return;
+    if (machineTranslationLoader == null || source.trim().isEmpty ||
+        source.length > 1000 || !supportedLanguages.contains(language)) return;
     if (_machineTranslations[language]?.containsKey(source) == true) return;
     final retryAfter = _translationRetryAfter[language];
     if (retryAfter != null && DateTime.now().isBefore(retryAfter)) return;
@@ -99,7 +98,9 @@ class PaperPlaneLocale {
     if (pending.isEmpty) _pendingMachineTranslations.remove(language);
     _translationRequestRunning = true;
     try {
-      final translated = await PaperPlaneApi.instance.translateInterfaceTexts(batch, language);
+      final loader = machineTranslationLoader;
+      if (loader == null) return;
+      final translated = await loader(batch, language);
       final cache = _machineTranslations.putIfAbsent(language, () => <String, String>{});
       for (var index = 0; index < batch.length; index++) {
         final value = translated[index].trim();
