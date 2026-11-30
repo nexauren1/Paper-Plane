@@ -180,9 +180,26 @@ async function requireUser(uid: string, env: Env) {
   }>();
 }
 
+function hasHighConfidenceSpamSignals(message: string): boolean {
+  const links = message.match(/(?:https?:\/\/|www\.)[^\s]+/gi) ?? [];
+  if (links.length >= 3) return true;
+
+  const normalized = message.toLowerCase().replace(/https?:\/\/\S+|www\.\S+/g, " ")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+  if (normalized.length >= 12 && /(\b\w{3,}\b)(?:\s+\1){3,}/i.test(normalized)) return true;
+
+  const scamOffer = /\b(?:guaranteed profit|double your money|free crypto|claim your prize|investment opportunity|earn money fast|giveaway winner)\b/i.test(normalized);
+  return links.length >= 1 && scamOffer;
+}
+
 async function moderate(env: Env, message: string): Promise<{ state: "SAFE" | "REVIEW" | "UNSAFE" | "TEMPORARY_UNAVAILABLE"; categories: string[] }> {
-  // Llama Guard 3 is a dedicated safety classifier. Any unsafe or uncertain
-  // result is held for a human decision; it is never published automatically.
+  // Clear spam signals are held after submission. They are never published
+  // while awaiting review, and do not block the sender's initial send action.
+  if (hasHighConfidenceSpamSignals(message)) {
+    return { state: "REVIEW", categories: ["SPAM"] };
+  }
+  // Llama Guard 3 screens for high-risk content. Uncertain results are held
+  // for review rather than silently published.
   const categoryMap: Record<string, string> = {
     S1: "THREATS_OR_VIOLENCE",
     S2: "ILLEGAL_ACTIVITY",
