@@ -483,9 +483,9 @@ class _ChatHubScreenState extends State<ChatHubScreen> {
               icon: Icon(_searchOpen ? Icons.close_rounded : Icons.search_rounded, color: _chatGoldBright, size: 25),
             ),
             IconButton(
-              onPressed: _copyInvite,
-              tooltip: PaperPlaneLocale.translate('Copiar link de convite'),
-              icon: const Icon(Icons.link_rounded, color: _chatGoldBright, size: 24),
+              onPressed: _showInvite,
+              tooltip: PaperPlaneLocale.translate('Convidar por QR ou link'),
+              icon: const Icon(Icons.qr_code_rounded, color: _chatGoldBright, size: 24),
             ),
             IconButton(
               onPressed: () => _refresh(),
