@@ -15,7 +15,6 @@ import '../widgets/report_dialog.dart';
 const Color _chatNavy = Color(0xFF050B19);
 const Color _chatGold = Color(0xFF42D9FF);
 const Color _chatGoldBright = Color(0xFFB8F1FF);
-const Color _chatPanel = Color(0xDD0E203B);
 
 class ChatHubScreen extends StatefulWidget {
   const ChatHubScreen({super.key, required this.onExplore, this.initialHandle});
