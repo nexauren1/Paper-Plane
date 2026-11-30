@@ -64,7 +64,6 @@ void main() {
       'Caixa de entrada': ['Inbox', 'Bandeja de entrada', 'Boîte de réception', 'Posteingang'],
       'Definições': ['Settings', 'Ajustes', 'Paramètres', 'Einstellungen'],
       'Atlas mundial': ['World Atlas', 'Atlas mundial', 'Atlas du monde', 'Weltatlas'],
-      'Quiz do mundo': ['Quiz World', 'Quiz del mundo', 'Quiz du monde', 'Welt-Quiz'],
       'Coleções de voos': ['Flight Collections', 'Colecciones de vuelos', 'Collections de vols', 'Flugsammlungen'],
     };
 
