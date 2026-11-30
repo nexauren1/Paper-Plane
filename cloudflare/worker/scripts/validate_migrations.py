@@ -316,17 +316,13 @@ assert DB.execute(
     "SELECT COUNT(*) FROM conversations WHERE user_a = 'pilot-a' AND user_b = 'pilot-b'"
 ).fetchone()[0] == 2, "A pair must be able to have independent Chat and Chama conversations"
 
-# Persistent quiz history and one-time XP mission claims.
+# Quiz has been retired. Its previous XP is preserved in the regular reward ledger.
 assert DB.execute(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'quiz_attempts'"
-).fetchone() is not None, "Missing quiz attempt history"
+).fetchone() is None, "Quiz table should be removed after migration"
 assert DB.execute(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'pilot_reward_claims'"
 ).fetchone() is not None, "Missing mission reward ledger"
-DB.execute(
-    """INSERT INTO quiz_attempts(id, uid, category, question_count, correct_count, xp_awarded)
-       VALUES ('quiz-1', 'pilot-a', 'Geografia', 10, 8, 26)"""
-)
 DB.execute(
     """INSERT INTO pilot_reward_claims(uid, mission_key, xp)
        VALUES ('pilot-a', 'send_five', 60)"""
