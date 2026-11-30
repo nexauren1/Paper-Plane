@@ -125,6 +125,7 @@
     if (language === "pt") return;
 
     busy = true;
+    if (select) select.disabled = true;
     document.body.classList.add("translating");
     const batches = [];
     for (let i = 0; i < sourceTargets.length; i += 45) batches.push(sourceTargets.slice(i, i + 45));
@@ -138,28 +139,42 @@
           if (translated) item.write(trimEdges(raw, translated));
         });
       }
-      if ((location.pathname === "/privacy" || location.pathname === "/terms") &&
-          !document.querySelector(".machine-translation-note")) {
-        const note = document.createElement("p");
-        note.className = "meta machine-translation-note";
-        note.textContent = "Tradução automática para conveniência. Em caso de diferença, prevalece a versão original em português.";
-        document.querySelector("main")?.prepend(note);
-      }
     } catch (error) {
       console.warn("Paper Plane website translation unavailable:", error);
+      const status = document.querySelector(".site-translation-status");
+      if (status) status.textContent = "A tradução não está disponível agora. A página original continua disponível.";
     } finally {
       busy = false;
+      if (select) select.disabled = false;
       document.body.classList.remove("translating");
     }
   }
 
   function start() {
-    collectTargets();
     addPicker();
-    const select = document.querySelector(".language-picker select");
     const preferred = (localStorage.getItem("paper-plane-site-language") || navigator.language || "pt")
       .toLowerCase().split("-")[0];
     const initial = supported.includes(preferred) ? preferred : "pt";
+
+    if ((location.pathname === "/privacy" || location.pathname === "/terms") &&
+        !document.querySelector(".machine-translation-note")) {
+      const note = document.createElement("p");
+      note.className = "meta machine-translation-note";
+      note.textContent = "Tradução automática para conveniência. Em caso de diferença, prevalece a versão original em português.";
+      document.querySelector("main")?.prepend(note);
+    }
+
+    if (!document.querySelector(".site-translation-status")) {
+      const status = document.createElement("p");
+      status.className = "meta site-translation-status";
+      status.setAttribute("role", "status");
+      status.setAttribute("aria-live", "polite");
+      status.textContent = "A carregar idioma…";
+      document.querySelector(".nav")?.append(status);
+    }
+
+    collectTargets();
+    const select = document.querySelector(".language-picker select");
     if (select) select.value = initial;
     applyLanguage(initial);
   }
