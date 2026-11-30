@@ -4868,7 +4868,7 @@ class _OpenSkyPageState extends State<OpenSkyPage> {
                             final status = response['status']?.toString();
                             final notice = status == 'PUBLISHED'
                                 ? 'A tua resposta já está publicada no Open Sky.'
-                                : 'A tua resposta foi recebida e aguarda revisão de segurança.';
+                                : 'A tua resposta foi recebida. A verificação acontece em segundo plano; só aparece para as outras pessoas quando for aprovada.';
                             ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: PlaneText(notice)));
                             _refresh();
                           }
