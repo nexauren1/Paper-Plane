@@ -3080,11 +3080,11 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   if (method === "GET" && path === "/v1/open-sky") {
     const country = text(url.searchParams.get("country"), 2).toUpperCase() || null;
     const requestedLanguage = url.searchParams.get("language");
-    const language = requestedLanguage === "en" || requestedLanguage === "pt" ? requestedLanguage : null;
+    const language = normalizeLanguage(requestedLanguage);
     const requestedFeed = text(url.searchParams.get("feed"), 16).toUpperCase();
     const feed = ["FOR_YOU", "FOLLOWING", "POPULAR"].includes(requestedFeed) ? requestedFeed : "FOR_YOU";
     const rows = await env.DB.prepare(
-      `SELECT a.id, a.message_text, a.message_language, a.mood, a.sender_country_code, a.created_at,
+      `SELECT a.id, a.message_text, a.message_language, a.message_language_tag, a.mood, a.sender_country_code, a.created_at,
               a.plane_model, p.likes_count,
               u.pilot_name, u.pilot_handle, u.avatar_url,
               CASE WHEN a.sender_uid = ? THEN 1 ELSE 0 END AS is_own,
