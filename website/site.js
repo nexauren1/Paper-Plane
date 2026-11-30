@@ -51,7 +51,7 @@
     while (walker.nextNode()) {
       const node = walker.currentNode;
       const parent = node.parentElement;
-      if (!parent || parent.closest("script,style,noscript,svg,code,pre,.brand,.language-picker")) continue;
+      if (!parent || parent.closest("script,style,noscript,svg,code,pre,.brand,.language-picker,.site-translation-status")) continue;
       const original = node.nodeValue || "";
       if (original.trim().length < 2) continue;
       addTarget(() => node.nodeValue || "", value => { node.nodeValue = value; }, original);
@@ -133,9 +133,14 @@
     const select = document.querySelector(".language-picker select");
     if (select) select.value = language;
     for (const target of sourceTargets) target.write(target.original);
-    if (language === "pt") return;
+    const status = document.querySelector(".site-translation-status");
+    if (language === "pt") {
+      if (status) status.textContent = "";
+      return;
+    }
 
     busy = true;
+    if (status) status.textContent = "A traduzir o site…";
     if (select) select.disabled = true;
     document.body.classList.add("translating");
     const batches = [];
@@ -150,10 +155,10 @@
           if (translated) item.write(trimEdges(raw, translated));
         });
       }
+      if (status) status.textContent = "";
     } catch (error) {
       console.warn("Paper Plane website translation unavailable:", error);
-      const status = document.querySelector(".site-translation-status");
-      if (status) status.textContent = "A tradução não está disponível agora. A página original continua disponível.";
+      if (status) status.textContent = "A tradução não está disponível agora. O texto original foi mantido.";
     } finally {
       busy = false;
       if (select) select.disabled = false;
