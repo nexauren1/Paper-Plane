@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import '../services/paper_plane_localization.dart';
 import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:share_plus/share_plus.dart';
+import '../services/paper_plane_localization.dart';
 
 import '../services/paper_plane_api.dart';
 import '../widgets/chat_link_preview.dart';
@@ -16,8 +18,9 @@ const Color _chatGoldBright = Color(0xFFB8F1FF);
 const Color _chatPanel = Color(0xDD0E203B);
 
 class ChatHubScreen extends StatefulWidget {
-  const ChatHubScreen({super.key, required this.onExplore});
+  const ChatHubScreen({super.key, required this.onExplore, this.initialHandle});
   final VoidCallback onExplore;
+  final String? initialHandle;
 
   @override
   State<ChatHubScreen> createState() => _ChatHubScreenState();
@@ -46,6 +49,14 @@ class _ChatHubScreenState extends State<ChatHubScreen> {
     super.initState();
     _myLanguage = PaperPlaneLocale.current.value.languageCode;
     PaperPlaneLocale.current.addListener(_onLocaleChanged);
+    final invitedHandle = widget.initialHandle?.trim().replaceFirst(RegExp(r'^@'), '');
+    if (invitedHandle != null && invitedHandle.isNotEmpty) {
+      _searchOpen = true;
+      _search.text = invitedHandle;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _searchPilots();
+      });
+    }
     _refresh();
     _poller = Timer.periodic(const Duration(seconds: 12), (_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
@@ -321,13 +332,97 @@ class _ChatHubScreenState extends State<ChatHubScreen> {
     }
   }
 
-  Future<void> _copyInvite() async {
+  Future<void> _showInvite() async {
     if (_myHandle.isEmpty) {
       _notice(PaperPlaneLocale.translate('Completa primeiro o teu perfil de copiloto.'));
       return;
     }
-    await Clipboard.setData(ClipboardData(text: PaperPlaneApi.instance.buildFriendInviteLink(_myHandle)));
-    if (mounted) _notice(PaperPlaneLocale.translate('Link de convite copiado.'));
+    final inviteLink = PaperPlaneApi.instance.buildFriendInviteLink(_myHandle);
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: _chatNavy,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 8, 22, 26),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.flight_takeoff_rounded, color: _chatGoldBright, size: 32),
+              const SizedBox(height: 8),
+              const PlaneText('Convida alguém para o Paper Plane',
+                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 6),
+              const PlaneText('Partilha o QR ou o link. Quando a pessoa abrir o convite, o Paper Plane abre a pesquisa do teu perfil.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white60, fontSize: 12, height: 1.4)),
+              const SizedBox(height: 18),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(22),
+                  boxShadow: [BoxShadow(color: _chatGold.withOpacity(0.18), blurRadius: 24)],
+                ),
+                child: QrImageView(
+                  data: inviteLink,
+                  version: QrVersions.auto,
+                  size: 220,
+                  backgroundColor: Colors.white,
+                  eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Color(0xFF071326)),
+                  dataModuleStyle: const QrDataModuleStyle(
+                    dataModuleShape: QrDataModuleShape.square,
+                    color: Color(0xFF071326),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              SelectableText(inviteLink,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: _chatGoldBright, fontSize: 11)),
+              const SizedBox(height: 16),
+              Row(children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: inviteLink));
+                      if (sheetContext.mounted) Navigator.pop(sheetContext);
+                      _notice(PaperPlaneLocale.translate('Link de convite copiado.'));
+                    },
+                    icon: const Icon(Icons.copy_rounded),
+                    label: const PlaneText('Copiar link'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _chatGoldBright,
+                      side: BorderSide(color: _chatGold.withOpacity(0.5)),
+                      minimumSize: const Size.fromHeight(50),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () async {
+                      await SharePlus.instance.share(ShareParams(
+                        text: inviteLink,
+                        subject: 'Paper Plane — convite de amizade',
+                      ));
+                    },
+                    icon: const Icon(Icons.share_rounded),
+                    label: const PlaneText('Partilhar'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF1677F8),
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size.fromHeight(50),
+                    ),
+                  ),
+                ),
+              ]),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _notice(String message) {
@@ -590,7 +685,7 @@ class _ChatHubScreenState extends State<ChatHubScreen> {
       ],
       Row(children: [
         Expanded(child: _sectionTitle('Lista de amigos', friends.length.toString())),
-        TextButton.icon(onPressed: _copyInvite, icon: const Icon(Icons.link_rounded, size: 15),
+        TextButton.icon(onPressed: _showInvite, icon: const Icon(Icons.qr_code_rounded, size: 16),
           label: PlaneText('Convidar'), style: TextButton.styleFrom(foregroundColor: _chatGoldBright)),
       ]),
       const SizedBox(height: 8),
