@@ -64,7 +64,6 @@ void main() {
       'Caixa de entrada': ['Inbox', 'Bandeja de entrada', 'Boîte de réception', 'Posteingang'],
       'Definições': ['Settings', 'Ajustes', 'Paramètres', 'Einstellungen'],
       'Atlas mundial': ['World Atlas', 'Atlas mundial', 'Atlas du monde', 'Weltatlas'],
-      'Quiz do mundo': ['Quiz World', 'Quiz del mundo', 'Quiz du monde', 'Welt-Quiz'],
       'Coleções de voos': ['Flight Collections', 'Colecciones de vuelos', 'Collections de vols', 'Flugsammlungen'],
     };
 
@@ -84,7 +83,16 @@ void main() {
   test('translates the full Home and composer messaging in every supported language', () {
     const strings = [
       'O teu mundo, a uma mensagem de distância.',
-      'Descobre pessoas, ideias e culturas em todo o mundo.',
+      'Descobre pessoas, mensagens e culturas em todo o mundo.',
+      'Descobre pessoas, mensagens e perspetivas de todo o mundo.',
+      'Descobre mensagens e perspetivas de todo o mundo.',
+      'A aplicação pode traduzir a interface, as mensagens e as publicações em até 100 idiomas suportados.',
+      'Convida alguém para o Paper Plane',
+      'Partilha o QR ou o link. Quando a pessoa abrir o convite, o Paper Plane abre a pesquisa do teu perfil.',
+      'Partilhar',
+      'Remover amigo',
+      'A verificar · só tu vês esta resposta por enquanto.',
+      'A resposta foi removida pelo filtro de segurança e não está visível para outras pessoas.',
       'Escreve uma mensagem e deixa-a voar pelo mundo.',
       'Ligações sem fronteiras',
       'Um avião pode aproximar pessoas de qualquer parte do mundo.',
@@ -124,7 +132,7 @@ void main() {
     final deviceCode = WidgetsBinding.instance.platformDispatcher.locale.languageCode;
     final expected = PaperPlaneLocale.supportedLanguages.contains(deviceCode)
         ? deviceCode
-        : 'pt';
+        : 'en';
     expect(PaperPlaneLocale.current.value.languageCode, expected);
   });
 
@@ -141,11 +149,36 @@ void main() {
     );
   });
 
-  test('normalizes region-specific language codes and falls back safely', () {
+  test('loads fixed UI strings on demand for languages beyond the manual catalogue', () async {
+    PaperPlaneLocale.machineTranslationLoader = (texts, language) async {
+      expect(language, 'sw');
+      return texts.map((value) => 'SW: $value').toList(growable: false);
+    };
+    try {
+      PaperPlaneLocale.setLanguage('sw');
+      const source = 'A resposta está retida para revisão de segurança.';
+      expect(PaperPlaneLocale.translate(source, 'sw'), 'This reply is held for a safety review.');
+
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      expect(PaperPlaneLocale.translate(source, 'sw'), 'SW: ' + source);
+    } finally {
+      PaperPlaneLocale.machineTranslationLoader = null;
+    }
+  });
+
+  test('normalizes region-specific codes and accepts additional translation languages', () {
     PaperPlaneLocale.setLanguage('de-DE');
     expect(PaperPlaneLocale.current.value.languageCode, 'de');
 
     PaperPlaneLocale.setLanguage('ja');
-    expect(PaperPlaneLocale.current.value.languageCode, 'pt');
+    expect(PaperPlaneLocale.current.value.languageCode, 'ja');
+    expect(PaperPlaneLocale.translate('Ajuda e suporte', 'ja'), 'Help and support');
+
+    PaperPlaneLocale.setLanguage('sw');
+    expect(PaperPlaneLocale.current.value.languageCode, 'sw');
+    expect(PaperPlaneLocale.translate('Ajuda e suporte', 'sw'), 'Help and support');
+
+    PaperPlaneLocale.setLanguage('zz');
+    expect(PaperPlaneLocale.current.value.languageCode, 'en');
   });
 }

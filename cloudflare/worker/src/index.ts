@@ -64,10 +64,27 @@ const CLASSIFICATION_MODEL = "@cf/meta/llama-guard-3-8b";
 const TRANSLATION_MODEL = "@cf/meta/m2m100-1.2b";
 
 const M2M100_LANGUAGES = {
-  pt: "portuguese", en: "english", ja: "japanese", es: "spanish",
-  fr: "french", de: "german", zh: "chinese", ko: "korean",
-  ar: "arabic", ru: "russian", hi: "hindi", id: "indonesian",
-  it: "italian", nl: "dutch", tr: "turkish", th: "thai", vi: "vietnamese",
+  af: "afrikaans", am: "amharic", ar: "arabic", ast: "asturian",
+  az: "azerbaijani", ba: "bashkir", be: "belarusian", bn: "bengali",
+  br: "breton",
+  bs: "bosnian", bg: "bulgarian", ca: "catalan", ceb: "cebuano", cs: "czech",
+  cy: "welsh", da: "danish", de: "german", el: "greek", en: "english",
+  es: "spanish", et: "estonian", fa: "persian", ff: "fulah", fi: "finnish", fr: "french", fy: "western frisian",
+  ga: "irish", gd: "gaelic", gl: "galician", gu: "gujarati", ha: "hausa", he: "hebrew", hi: "hindi", ht: "haitian creole",
+  hr: "croatian", hu: "hungarian", hy: "armenian", id: "indonesian", ig: "igbo", ilo: "iloko", is: "icelandic",
+  it: "italian", ja: "japanese", jv: "javanese", ka: "georgian",
+  kk: "kazakh", km: "khmer", kn: "kannada", ko: "korean", lo: "lao",
+  lt: "lithuanian", lv: "latvian", mk: "macedonian", ml: "malayalam",
+  lb: "luxembourgish", lg: "ganda", ln: "lingala", mn: "mongolian", mg: "malagasy",
+  mr: "marathi", ms: "malay", my: "burmese", ne: "nepali",
+  nl: "dutch", no: "norwegian", ns: "northern sotho", oc: "occitan", or: "oriya",
+  pa: "punjabi", pl: "polish", ps: "pashto",
+  pt: "portuguese", ro: "romanian", ru: "russian", sd: "sindhi", si: "sinhala",
+  so: "somali",
+  sk: "slovak", sl: "slovenian", sq: "albanian", sr: "serbian", sv: "swedish",
+  ss: "swati", su: "sundanese", sw: "swahili", ta: "tamil", th: "thai", tl: "filipino", tn: "tswana", tr: "turkish",
+  uk: "ukrainian", ur: "urdu", uz: "uzbek", vi: "vietnamese", wo: "wolof", yi: "yiddish", zh: "chinese",
+  xh: "xhosa", yo: "yoruba", zu: "zulu",
 } as const;
 
 type SupportedLanguage = keyof typeof M2M100_LANGUAGES;
@@ -97,16 +114,20 @@ function modelText(result: unknown): string {
   if (typeof result === "string") return result;
   if (!result || typeof result !== "object") return "";
   const value = result as {
-    response?: unknown;
+    response?: unknown; generated_text?: unknown; translated_text?: unknown;
+    output?: unknown; result?: unknown;
     choices?: Array<{ message?: { content?: unknown }; text?: unknown }>;
   };
-  if (typeof value.response === "string") return value.response;
-  if (typeof (value as { translated_text?: unknown }).translated_text === "string") {
-    return (value as { translated_text: string }).translated_text;
+  for (const candidate of [
+    value.response, value.generated_text, value.translated_text, value.output, value.result,
+    value.choices?.[0]?.message?.content, value.choices?.[0]?.text,
+  ]) {
+    if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
+    if (candidate && typeof candidate === "object") {
+      const nested = modelText(candidate);
+      if (nested) return nested;
+    }
   }
-  const choice = value.choices?.[0];
-  if (typeof choice?.message?.content === "string") return choice.message.content;
-  if (typeof choice?.text === "string") return choice.text;
   return "";
 }
 
@@ -159,9 +180,26 @@ async function requireUser(uid: string, env: Env) {
   }>();
 }
 
+function hasHighConfidenceSpamSignals(message: string): boolean {
+  const links = message.match(/(?:https?:\/\/|www\.)[^\s]+/gi) ?? [];
+  if (links.length >= 3) return true;
+
+  const normalized = message.toLowerCase().replace(/https?:\/\/\S+|www\.\S+/g, " ")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+  if (normalized.length >= 12 && /(\b\w{3,}\b)(?:\s+\1){3,}/i.test(normalized)) return true;
+
+  const scamOffer = /\b(?:guaranteed profit|double your money|free crypto|claim your prize|investment opportunity|earn money fast|giveaway winner)\b/i.test(normalized);
+  return links.length >= 1 && scamOffer;
+}
+
 async function moderate(env: Env, message: string): Promise<{ state: "SAFE" | "REVIEW" | "UNSAFE" | "TEMPORARY_UNAVAILABLE"; categories: string[] }> {
-  // Llama Guard 3 is a dedicated safety classifier. Any unsafe or uncertain
-  // result is held for a human decision; it is never published automatically.
+  // Clear spam signals are held after submission. They are never published
+  // while awaiting review, and do not block the sender's initial send action.
+  if (hasHighConfidenceSpamSignals(message)) {
+    return { state: "UNSAFE", categories: ["SPAM"] };
+  }
+  // Llama Guard 3 screens for high-risk content. Uncertain results are held
+  // for review rather than silently published.
   const categoryMap: Record<string, string> = {
     S1: "THREATS_OR_VIOLENCE",
     S2: "ILLEGAL_ACTIVITY",
@@ -176,7 +214,7 @@ async function moderate(env: Env, message: string): Promise<{ state: "SAFE" | "R
     S11: "SELF_HARM",
     S12: "SEXUAL_CONTENT",
     S13: "AMBIGUOUS",
-    S14: "SPAM",
+    S14: "CODE_INTERPRETER_ABUSE",
   };
 
   try {
@@ -196,7 +234,7 @@ async function moderate(env: Env, message: string): Promise<{ state: "SAFE" | "R
           "<BEGIN CONVERSATION>",
           "User: " + message,
           "<END CONVERSATION>",
-          "Provide the safety assessment for the User. Output safe, or unsafe followed by the violated category codes.",
+          "Classify only the User message. Return exactly one line: safe, or unsafe followed by the violated category codes.",
         ].join("\n"),
       }],
       temperature: 0,
@@ -204,15 +242,19 @@ async function moderate(env: Env, message: string): Promise<{ state: "SAFE" | "R
     });
 
     const raw = modelText(result).trim();
-    const firstLine = raw.split(/\r?\n/, 1)[0].trim().toLowerCase();
-    if (firstLine === "safe") return { state: "SAFE", categories: [] };
-    if (firstLine === "unsafe") {
+    const firstLine = raw.split(/\r?\n/, 1)[0].trim().toLowerCase().replace(/^["'\s]+|["'\s]+$/g, "");
+    if (/^safe(?:[.!,:;\s]|$)/i.test(firstLine)) return { state: "SAFE", categories: [] };
+    if (/^unsafe(?:[.!,:;\s]|$)/i.test(firstLine)) {
       const codes = [...new Set(raw.toUpperCase().match(/\bS(?:[1-9]|1[0-4])\b/g) ?? [])];
       const categories = [...new Set(codes.map((code) => categoryMap[code] ?? "AMBIGUOUS"))];
       return { state: "REVIEW", categories: categories.length ? categories : ["AMBIGUOUS"] };
     }
+    console.warn("[moderation] Workers AI returned an unrecognized classification shape", {
+      model: CLASSIFICATION_MODEL, responseLength: raw.length, responsePrefix: raw.slice(0, 60),
+    });
     return { state: "TEMPORARY_UNAVAILABLE", categories: ["INVALID_MODEL_RESPONSE"] };
-  } catch {
+  } catch (error) {
+    console.error("[moderation] Workers AI inference failed", error instanceof Error ? error.message : String(error));
     return { state: "TEMPORARY_UNAVAILABLE", categories: ["MODERATION_PROVIDER_UNAVAILABLE"] };
   }
 }
@@ -377,31 +419,13 @@ async function createAirplane(
     return json({ error: "DUPLICATE_MESSAGE", message: "This text was already sent recently." }, 429);
   }
 
-  const moderation = await moderate(env, message);
-  if (moderation.state === "UNSAFE") {
-    return json({ error: "MESSAGE_NOT_ALLOWED", categories: moderation.categories }, 422);
-  }
-  // An outage is not a rejection: save the plane as PENDING and let the queue/cron retry safely.
-  const moderationPending = moderation.state === "TEMPORARY_UNAVAILABLE";
-  const moderationState = moderationPending ? "PENDING" : moderation.state;
+  // Persist first. The safety check runs after this request is accepted so an AI
+  // delay or temporary outage never prevents the sender from submitting a plane.
   const id = uuid();
-  let status: string;
-  if (moderationPending) status = "QUEUED";
-  else if (moderation.state === "REVIEW") status = "HELD_REVIEW";
-  else if (audience === "PUBLIC") status = "DELIVERED";
-  else if (forcedRecipient) status = "FLYING";
-  else status = "QUEUED";
-
+  const status = "QUEUED";
+  const moderationState = "PENDING";
   const createdAt = isoNow();
-  const expiresAt = moderationPending
-    ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
-    : audience === "PUBLIC"
-      ? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
-      : status === "QUEUED"
-        ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
-        : status === "HELD_REVIEW"
-          ? new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString()
-          : null;
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 
   try {
     await env.DB.prepare(
@@ -409,9 +433,8 @@ async function createAirplane(
     ).bind(
       id, uid, forcedRecipient ?? null, replyToId ?? null, audience, message, language, languageTag, mood, destination,
       user.country_visible === 1 ? user.country_code : null, body.allowReply === false ? 0 : 1, status,
-      moderationState, JSON.stringify(moderation.categories), contentHash,
-      audience === "PUBLIC" && !moderationPending ? createdAt : null,
-      expiresAt, requestedPlaneModel,
+      moderationState, JSON.stringify([]), contentHash,
+      null, expiresAt, requestedPlaneModel,
     ).run();
   } catch (error) {
     const reason = String(error);
@@ -425,43 +448,9 @@ async function createAirplane(
     "UPDATE onboarding_first_flights SET state = 'LAUNCHED', updated_at = ? WHERE uid = ? AND state = 'READY_TO_LAUNCH'",
   ).bind(isoNow(), uid).run();
 
-  if (directFlight && status === "FLYING") {
-    await env.DB.prepare(
-      "UPDATE airplanes SET flight_distance_km = ?, flight_duration_seconds = ?, flight_started_at = ?, estimated_arrival_at = ?, route_json = ? WHERE id = ?",
-    ).bind(directFlight.distanceKm, directFlight.durationSeconds, directFlight.startedAt, directFlight.arrivalAt, directFlight.routeJson, id).run();
-  }
-
-
-  if (status === "DELIVERED") {
-    await env.DB.prepare("INSERT OR IGNORE INTO public_sky (airplane_id) VALUES (?)").bind(id).run();
-  } else if (moderationPending) {
-    try {
-      await env.DELIVERY_QUEUE.send({ type: "MODERATE_AIRPLANE", airplaneId: id });
-    } catch {
-      // The scheduled worker also retries persisted pending moderation rows.
-    }
-  } else if (status === "QUEUED") {
-    // Match immediately so a ready recipient does not wait for the next queue/cron tick.
-    await matchAirplane(id, env);
-    const latest = await env.DB.prepare("SELECT status FROM airplanes WHERE id = ?")
-      .bind(id).first<{ status: string }>();
-    if (latest?.status === "QUEUED") {
-      try {
-        await env.DELIVERY_QUEUE.send({ type: "MATCH_AIRPLANE", airplaneId: id });
-      } catch {
-        // The scheduled matcher will pick up this saved plane.
-      }
-    }
-  } else if (status === "FLYING" && directFlight) {
-    try {
-      await env.DELIVERY_QUEUE.send(
-        { type: "DELIVER_AIRPLANE", airplaneId: id },
-        { delaySeconds: directFlight.durationSeconds },
-      );
-    } catch {
-      // The scheduled arrival sweep is the fallback if queue delivery is unavailable.
-    }
-  }
+  // Safety moderation happens after persistence. The scheduled Worker is the retry
+  // path if the background execution is interrupted or Workers AI is unavailable.
+  ctx.waitUntil(processPendingAirplane(id, env));
 
   if (body.firstFlight === true) {
     await env.DB.prepare(
@@ -470,15 +459,9 @@ async function createAirplane(
   }
 
   return json({
-    airplane: {
-      id,
-      status: moderationPending ? "PENDING_MODERATION" : status,
-      moderation: moderationPending ? "PENDING" : moderation.state,
-    },
-    message: moderationPending
-      ? "Your plane is saved and will be launched automatically after safety checks."
-      : status === "HELD_REVIEW" ? "Held for safety review." : "Plane accepted.",
-  }, moderationPending || status === "HELD_REVIEW" ? 202 : 201);
+    airplane: { id, status: "PENDING_MODERATION", moderation: "PENDING" },
+    message: "Your plane is saved. It will become visible or start flying after its safety check.",
+  }, 202);
 }
 
 async function matchAirplane(airplaneId: string, env: Env) {
@@ -589,7 +572,7 @@ function pushNoticeCopy(language: string | null | undefined, kind: PushNoticeKin
       PLANE_DELIVERED: { title: "Dein Papierflieger hat sein Ziel erreicht", body: "Dein Flugzeug wurde zugestellt. Achte auf eine mögliche Antwort." },
     },
   };
-  return (copy[lang] ?? copy.pt)[kind];
+  return (copy[lang] ?? (lang === "pt" ? copy.pt : copy.en))[kind];
 }
 
 async function notifyNewPlane(uid: string, airplaneId: string, env: Env) {
@@ -675,7 +658,7 @@ async function notifyChatMessage(uid: string, conversationId: string, env: Env) 
   for (const device of devices.results ?? []) {
     try {
       const copy = pushNoticeCopy(device.preferred_language, "CHAT_MESSAGE");
-      await fetch(`https://fcm.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/messages:send`, {
+      const response = await fetch(`https://fcm.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/messages:send`, {
         method: "POST",
         headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
         body: JSON.stringify({
@@ -687,8 +670,18 @@ async function notifyChatMessage(uid: string, conversationId: string, env: Env) 
           },
         }),
       });
+      if (!response.ok) {
+        const failure = await response.json().catch(() => ({})) as {
+          error?: { details?: Array<{ errorCode?: string }> };
+        };
+        const errorCode = failure.error?.details?.find((detail) => detail.errorCode)?.errorCode;
+        if (errorCode === "UNREGISTERED") {
+          await env.DB.prepare("DELETE FROM devices WHERE uid = ? AND fcm_token = ?")
+            .bind(uid, device.fcm_token).run();
+        }
+      }
     } catch {
-      // Chat delivery remains stored even when the push service is unavailable.
+      // Chat delivery remains stored even when the optional push service is unavailable.
     }
   }
 }
@@ -996,6 +989,65 @@ async function processPendingAirplane(airplaneId: string, env: Env): Promise<boo
   return true;
 }
 
+async function processPendingPublicReply(replyId: string, env: Env): Promise<void> {
+  const reply = await env.DB.prepare(
+    "SELECT id, message_text FROM public_replies WHERE id = ? AND moderation_state = 'PENDING' LIMIT 1",
+  ).bind(replyId).first<{ id: string; message_text: string }>();
+  if (!reply) return;
+  const moderation = await moderate(env, reply.message_text);
+  if (moderation.state === "TEMPORARY_UNAVAILABLE") return;
+  const state = moderation.state === "SAFE"
+    ? "SAFE"
+    : moderation.state === "UNSAFE" ? "UNSAFE" : "REVIEW";
+  await env.DB.prepare(
+    "UPDATE public_replies SET moderation_state = ? WHERE id = ? AND moderation_state = 'PENDING'",
+  ).bind(state, reply.id).run();
+}
+
+async function processPendingPublicReplies(env: Env): Promise<void> {
+  const pending = await env.DB.prepare(
+    "SELECT id FROM public_replies WHERE moderation_state = 'PENDING' ORDER BY created_at ASC LIMIT 40",
+  ).all<{ id: string }>();
+  for (const reply of pending.results ?? []) {
+    await processPendingPublicReply(reply.id, env);
+  }
+}
+
+async function processPendingChatMessage(messageId: string, env: Env): Promise<void> {
+  const message = await env.DB.prepare(
+    "SELECT id, conversation_id, sender_uid, message_text FROM chat_messages WHERE id = ? AND moderation_state = 'PENDING' LIMIT 1",
+  ).bind(messageId).first<{
+    id: string; conversation_id: string; sender_uid: string; message_text: string;
+  }>();
+  if (!message) return;
+
+  const moderation = await moderate(env, message.message_text);
+  if (moderation.state === "TEMPORARY_UNAVAILABLE") return;
+  const state = moderation.state === "SAFE" ? "SAFE" : "UNSAFE";
+  const update = await env.DB.prepare(
+    "UPDATE chat_messages SET moderation_state = ?, moderation_categories = ? WHERE id = ? AND moderation_state = 'PENDING'",
+  ).bind(state, JSON.stringify(moderation.categories ?? []), message.id).run();
+
+  if (state === "SAFE" && (update.meta?.changes ?? 0) === 1) {
+    const conversation = await env.DB.prepare(
+      "SELECT user_a, user_b FROM conversations WHERE id = ? AND kind = 'CHAT' LIMIT 1",
+    ).bind(message.conversation_id).first<{ user_a: string; user_b: string }>();
+    if (conversation) {
+      const recipient = conversation.user_a === message.sender_uid ? conversation.user_b : conversation.user_a;
+      await notifyChatMessage(recipient, message.conversation_id, env);
+    }
+  }
+}
+
+async function processPendingChatMessages(env: Env): Promise<void> {
+  const pending = await env.DB.prepare(
+    "SELECT id FROM chat_messages WHERE moderation_state = 'PENDING' ORDER BY created_at ASC LIMIT 40",
+  ).all<{ id: string }>();
+  for (const message of pending.results ?? []) {
+    await processPendingChatMessage(message.id, env);
+  }
+}
+
 async function releasePreviouslyHeldSafeMessages(env: Env): Promise<void> {
   // Re-screen held messages with the dedicated Llama Guard safety classifier; anything
   // unsafe or uncertain remains held for the Admin console's human review.
@@ -1077,7 +1129,7 @@ async function releasePreviouslyHeldSafeMessages(env: Env): Promise<void> {
 }
 
 
-type EngagementMetric = "sent" | "received" | "replies" | "friends" | "publicReplies" | "quizRounds" | "correctAnswers" | "perfectQuizzes" | "chamas" | "chats" | "chamaMessages" | "chatMessages" | "totalXp";
+type EngagementMetric = "sent" | "received" | "replies" | "friends" | "publicReplies" | "chamas" | "chats" | "chamaMessages" | "chatMessages" | "totalXp";
 const ENGAGEMENT_MISSIONS: Array<{ key: string; title: string; description: string; target: number; xp: number; metric: EngagementMetric }> = [
   { key: "first_flight", title: "Primeiro voo", description: "Lança o teu primeiro avião.", target: 1, xp: 25, metric: "sent" },
   { key: "send_five", title: "Mensageiro ativo", description: "Envia cinco aviões para o mundo.", target: 5, xp: 60, metric: "sent" },
@@ -1088,11 +1140,6 @@ const ENGAGEMENT_MISSIONS: Array<{ key: string; title: string; description: stri
   { key: "invite_friend", title: "Liga dois mundos", description: "Convida um amigo e confirma a amizade.", target: 1, xp: 75, metric: "friends" },
   { key: "invite_five", title: "Rede mundial", description: "Constrói uma rede com cinco amigos.", target: 5, xp: 220, metric: "friends" },
   { key: "open_sky_voice", title: "Voz do Open Sky", description: "Publica uma resposta no Open Sky.", target: 1, xp: 35, metric: "publicReplies" },
-  { key: "quiz_first", title: "Mente curiosa", description: "Termina a tua primeira ronda de Quiz.", target: 1, xp: 25, metric: "quizRounds" },
-  { key: "quiz_three", title: "Aprendiz do céu", description: "Termina três rondas de Quiz.", target: 3, xp: 65, metric: "quizRounds" },
-  { key: "quiz_ten", title: "Mestre das perguntas", description: "Termina dez rondas de Quiz.", target: 10, xp: 180, metric: "quizRounds" },
-  { key: "quiz_fifty_answers", title: "Curiosidade sem limites", description: "Acerta 50 respostas no Quiz.", target: 50, xp: 130, metric: "correctAnswers" },
-  { key: "perfect_quiz", title: "Ronda perfeita", description: "Termina uma ronda sem errar.", target: 1, xp: 100, metric: "perfectQuizzes" },
   { key: "receive_first", title: "Primeira carta recebida", description: "Recebe o teu primeiro avião.", target: 1, xp: 25, metric: "received" },
   { key: "receive_twenty_five", title: "Caixa do mundo", description: "Recebe 25 aviões.", target: 25, xp: 200, metric: "received" },
   { key: "send_fifty", title: "Piloto incansável", description: "Envia 50 aviões.", target: 50, xp: 300, metric: "sent" },
@@ -1105,13 +1152,10 @@ const ENGAGEMENT_MISSIONS: Array<{ key: string; title: string; description: stri
   { key: "chama_ten_messages", title: "Alimenta a chama", description: "Envia dez mensagens nas tuas Chamas.", target: 10, xp: 120, metric: "chamaMessages" },
   { key: "chat_twenty_messages", title: "Papo pelo mundo", description: "Envia 20 mensagens em Chats privados.", target: 20, xp: 140, metric: "chatMessages" },
   { key: "open_sky_five", title: "Voz da comunidade", description: "Publica cinco respostas no Open Sky.", target: 5, xp: 110, metric: "publicReplies" },
-  { key: "quiz_twenty_five", title: "Enciclopédia ambulante", description: "Termina 25 rondas de Quiz.", target: 25, xp: 350, metric: "quizRounds" },
-  { key: "quiz_hundred_correct", title: "Mente brilhante", description: "Acerta 100 respostas no Quiz.", target: 100, xp: 240, metric: "correctAnswers" },
-  { key: "three_perfect_quizzes", title: "Perfeição tripla", description: "Conclui três rondas sem errar.", target: 3, xp: 300, metric: "perfectQuizzes" },
-  { key: "xp_five_hundred", title: "A caminho da lenda", description: "Acumula 500 XP entre Quiz e missões.", target: 500, xp: 200, metric: "totalXp" }
+  { key: "xp_five_hundred", title: "A caminho da lenda", description: "Acumula 500 XP em atividades do Paper Plane.", target: 500, xp: 200, metric: "totalXp" }
 ];
 
-async function loadEngagementStats(uid: string, env: Env): Promise<Record<EngagementMetric, number> & { quizXp: number; missionXp: number }> {
+async function loadEngagementStats(uid: string, env: Env): Promise<Record<EngagementMetric, number> & { missionXp: number }> {
   const row = await env.DB.prepare(
     `SELECT
       (SELECT COUNT(*) FROM airplanes WHERE sender_uid = ? AND status <> 'REJECTED') AS sent,
@@ -1119,26 +1163,20 @@ async function loadEngagementStats(uid: string, env: Env): Promise<Record<Engage
       (SELECT COUNT(*) FROM airplanes WHERE sender_uid = ? AND reply_to_id IS NOT NULL AND status <> 'REJECTED') AS replies,
       (SELECT COUNT(*) FROM friendships WHERE status = 'ACCEPTED' AND (requester_uid = ? OR addressee_uid = ?)) AS friends,
       (SELECT COUNT(*) FROM public_replies WHERE sender_uid = ? AND moderation_state = 'SAFE') AS publicReplies,
-      (SELECT COUNT(*) FROM quiz_attempts WHERE uid = ?) AS quizRounds,
-      (SELECT COALESCE(SUM(correct_count), 0) FROM quiz_attempts WHERE uid = ?) AS correctAnswers,
-      (SELECT COUNT(*) FROM quiz_attempts WHERE uid = ? AND correct_count = question_count) AS perfectQuizzes,
-      (SELECT COALESCE(SUM(xp_awarded), 0) FROM quiz_attempts WHERE uid = ?) AS quizXp,
       (SELECT COALESCE(SUM(xp), 0) FROM pilot_reward_claims WHERE uid = ?) AS missionXp,
       (SELECT COUNT(*) FROM conversations WHERE kind = 'CHAMA' AND (user_a = ? OR user_b = ?)) AS chamas,
       (SELECT COUNT(*) FROM conversations WHERE kind = 'CHAT' AND (user_a = ? OR user_b = ?)) AS chats,
-      (SELECT COUNT(*) FROM chat_messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.sender_uid = ? AND c.kind = 'CHAMA') AS chamaMessages,
-      (SELECT COUNT(*) FROM chat_messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.sender_uid = ? AND c.kind = 'CHAT') AS chatMessages`,
-  ).bind(uid, uid, uid, uid, uid, uid, uid, uid, uid, uid, uid, uid, uid, uid, uid, uid, uid).first<Record<string, number>>();
-  const quizXp = Number(row?.quizXp ?? 0);
+      (SELECT COUNT(*) FROM chat_messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.sender_uid = ? AND c.kind = 'CHAMA' AND m.moderation_state = 'SAFE') AS chamaMessages,
+      (SELECT COUNT(*) FROM chat_messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.sender_uid = ? AND c.kind = 'CHAT' AND m.moderation_state = 'SAFE') AS chatMessages`,
+  ).bind(uid, uid, uid, uid, uid, uid, uid, uid, uid, uid, uid, uid, uid).first<Record<string, number>>();
   const missionXp = Number(row?.missionXp ?? 0);
   return {
     sent: Number(row?.sent ?? 0), received: Number(row?.received ?? 0),
     replies: Number(row?.replies ?? 0), friends: Number(row?.friends ?? 0),
-    publicReplies: Number(row?.publicReplies ?? 0), quizRounds: Number(row?.quizRounds ?? 0),
-    correctAnswers: Number(row?.correctAnswers ?? 0), perfectQuizzes: Number(row?.perfectQuizzes ?? 0),
+    publicReplies: Number(row?.publicReplies ?? 0),
     chamas: Number(row?.chamas ?? 0), chats: Number(row?.chats ?? 0),
     chamaMessages: Number(row?.chamaMessages ?? 0), chatMessages: Number(row?.chatMessages ?? 0),
-    quizXp, missionXp, totalXp: quizXp + missionXp,
+    missionXp, totalXp: missionXp,
   };
 }
 
@@ -1173,14 +1211,10 @@ async function loadGamification(uid: string, env: Env) {
     { key: "first_reply", title: "Resposta enviada", icon: "reply", description: "Respondeste a um avião.", unlocked: stats.replies >= 1 },
     { key: "friend_network", title: "Rede de amigos", icon: "people", description: "Confirmaste a amizade com alguém.", unlocked: stats.friends >= 1 },
     { key: "open_sky", title: "Voz aberta", icon: "forum", description: "Publicaste no Open Sky.", unlocked: stats.publicReplies >= 1 },
-    { key: "curious_mind", title: "Mente curiosa", icon: "quiz", description: "Terminaste três rondas de Quiz.", unlocked: stats.quizRounds >= 3 },
-    { key: "perfect_round", title: "Ronda perfeita", icon: "star", description: "Acertaste todas as perguntas de uma ronda.", unlocked: stats.perfectQuizzes >= 1 },
-    { key: "quiz_master", title: "Mestre do Quiz", icon: "school", description: "Terminaste dez rondas de Quiz.", unlocked: stats.quizRounds >= 10 },
     { key: "first_flame", title: "Primeira Chama", icon: "flame", description: "Criaste a tua primeira Chama.", unlocked: stats.chamas >= 1 },
     { key: "chat_starter", title: "Conversador", icon: "chat", description: "Abriste o teu primeiro Chat privado.", unlocked: stats.chats >= 1 },
     { key: "fire_keeper", title: "Guardião da Chama", icon: "flame", description: "Enviaste dez mensagens em Chamas.", unlocked: stats.chamaMessages >= 10 },
     { key: "world_friend", title: "Embaixador", icon: "globe", description: "Confirmaste amizade com dez copilotos.", unlocked: stats.friends >= 10 },
-    { key: "curiosity_hundred", title: "Curiosidade sem fim", icon: "brain", description: "Acertaste 100 respostas no Quiz.", unlocked: stats.correctAnswers >= 100 },
   ];
   return {
     xp, level, title: titles[Math.min(titles.length - 1, level - 1)],
@@ -1188,27 +1222,6 @@ async function loadGamification(uid: string, env: Env) {
     levelProgress: Math.max(0, Math.min(1, (xp - levelStartXp) / Math.max(1, nextLevelXp - levelStartXp))),
     stats, missions, badges,
   };
-}
-
-async function awardQuizAttempt(uid: string, body: Record<string, unknown>, env: Env) {
-  const category = text(body.category, 32) || "Geral";
-  const questionCount = Number(body.questionCount);
-  const correctCount = Number(body.correctCount);
-  if (!Number.isInteger(questionCount) || questionCount !== 10 ||
-      !Number.isInteger(correctCount) || correctCount < 0 || correctCount > questionCount) {
-    return json({ error: "INVALID_QUIZ_RESULT", message: "A ronda deve conter dez perguntas válidas." }, 400);
-  }
-  const daily = await env.DB.prepare(
-    "SELECT COUNT(*) AS count FROM quiz_attempts WHERE uid = ? AND created_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')",
-  ).bind(uid).first<{ count: number }>();
-  if (Number(daily?.count ?? 0) >= 20) return json({ error: "QUIZ_DAILY_LIMIT" }, 429);
-  const xpAwarded = 10 + correctCount * 2;
-  const id = uuid();
-  const createdAt = isoNow();
-  await env.DB.prepare(
-    "INSERT INTO quiz_attempts(id, uid, category, question_count, correct_count, xp_awarded, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-  ).bind(id, uid, category, questionCount, correctCount, xpAwarded, createdAt).run();
-  return json({ ok: true, attempt: { id, category, questionCount, correctCount, xpAwarded, createdAt }, gamification: await loadGamification(uid, env) }, 201);
 }
 
 async function translateMessage(
@@ -1391,6 +1404,95 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   const method = request.method.toUpperCase();
   const path = url.pathname.replace(/\/+$/, "") || "/";
 
+  if (method === "POST" && path === "/v1/site/translate") {
+    const origin = request.headers.get("Origin");
+    if (origin && origin !== url.origin) return json({ error: "ORIGIN_NOT_ALLOWED" }, 403);
+    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+    if (!body) return json({ error: "INVALID_JSON" }, 400);
+    const source = normalizeLanguage(body.sourceLanguage) ?? "pt";
+    const target = normalizeLanguage(body.language);
+    if (!target) return json({ error: "INVALID_LANGUAGE" }, 400);
+    if (!Array.isArray(body.texts)) return json({ error: "INVALID_TEXTS" }, 400);
+    const texts = body.texts.slice(0, 60).map((value) => text(value, 1000));
+    const totalCharacters = texts.reduce((sum, value) => sum + value.length, 0);
+    if (texts.length === 0 || totalCharacters > 14000) {
+      return json({ error: "TRANSLATION_BATCH_TOO_LARGE" }, 413);
+    }
+
+    const translations = new Array<string>(texts.length);
+    const missing: Array<{ index: number; sourceText: string; key: string }> = [];
+    for (let index = 0; index < texts.length; index++) {
+      const sourceText = texts[index];
+      if (!sourceText || source === target) {
+        translations[index] = sourceText;
+        continue;
+      }
+      const key = await sha256(source + "\u0000" + target + "\u0000" + sourceText);
+      const cached = await env.DB.prepare(
+        "SELECT translated_text FROM website_translation_cache WHERE translation_key = ?",
+      ).bind(key).first<{ translated_text: string }>();
+      if (cached?.translated_text) {
+        translations[index] = cached.translated_text;
+      } else {
+        missing.push({ index, sourceText, key });
+      }
+    }
+
+    // Only cache misses consume the per-IP allowance. A page or app screen can
+    // freely reuse cached labels without exhausting the translation budget.
+    if (missing.length > 0) {
+      const rawIp = request.headers.get("CF-Connecting-IP") ??
+        request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ?? "unknown";
+      const ipHash = await sha256(rawIp);
+      const minuteBucket = Math.floor(Date.now() / 60000);
+      const usage = await env.DB.prepare(
+        "INSERT INTO website_translation_rate_limits(ip_hash, minute_bucket, request_count) " +
+        "VALUES (?, ?, ?) ON CONFLICT(ip_hash, minute_bucket) " +
+        "DO UPDATE SET request_count = request_count + excluded.request_count " +
+        "WHERE request_count + excluded.request_count <= 120 RETURNING request_count",
+      ).bind(ipHash, minuteBucket, missing.length).first<{ request_count: number }>();
+      if (!usage) {
+        return json({
+          error: "TRANSLATION_RATE_LIMIT",
+          message: "The temporary translation allowance has been reached. Please retry shortly.",
+        }, 429);
+      }
+      await env.DB.prepare(
+        "DELETE FROM website_translation_rate_limits WHERE minute_bucket < ?",
+      ).bind(minuteBucket - 120).run();
+
+      for (let start = 0; start < missing.length; start += 4) {
+        const group = missing.slice(start, start + 4);
+        const translated = await Promise.all(group.map(async (item) => {
+          try {
+            const result = await env.AI.run(TRANSLATION_MODEL, {
+              text: item.sourceText,
+              source_lang: M2M100_LANGUAGES[source],
+              target_lang: M2M100_LANGUAGES[target],
+            });
+            const value = text(modelText(result), 1200) || item.sourceText;
+            if (value !== item.sourceText) {
+              await env.DB.prepare(
+                "INSERT OR REPLACE INTO website_translation_cache(translation_key, target_language, translated_text) VALUES (?, ?, ?)",
+              ).bind(item.key, target, value).run();
+            }
+            return { index: item.index, value };
+          } catch {
+            return { index: item.index, value: item.sourceText };
+          }
+        }));
+        for (const item of translated) translations[item.index] = item.value;
+      }
+    }
+
+    return json({
+      translations,
+      language: target,
+      sourceLanguage: source,
+      count: translations.length,
+    });
+  }
+
   if (method === "GET" && path === "/v1/age-verification/return") {
     return new Response(
       `<!doctype html><html lang="pt"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -1426,7 +1528,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
     })[char] ?? char);
     const safeHandle = pilot.pilot_handle.replace(/[&<>\"']/g, "");
-    const page = `<!doctype html><html lang="pt"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#071225"><title>Convite de ${safeName} · Paper Plane</title><body style="margin:0;background:radial-gradient(circle at top,#17365c,#071225 60%);color:#f4f0e7;font:16px system-ui;display:grid;min-height:100vh;place-items:center"><main style="max-width:420px;padding:30px;text-align:center"><div style="font-size:54px">✈️</div><p style="letter-spacing:3px;color:#ffe7a8;font-weight:800">PAPER PLANE</p><h1>${safeName} convidou-te</h1><p style="color:#c5d2e5">Adiciona este copiloto no Paper Plane para poderem trocar aviões e, depois de uma resposta mútua, acender a Chama do Deserto.</p><div style="padding:16px;border:1px solid #d8b86d;border-radius:18px;background:#132642;font-size:22px;font-weight:800;color:#ffe7a8">@${safeHandle}</div><p style="color:#aebed4;font-size:13px">Abre o Paper Plane → Chat → Amigos → Adicionar por @nome e procura o identificador acima.</p></main></body></html>`;
+    const page = `<!doctype html><html lang="pt"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#071225"><title>Convite de ${safeName} · Paper Plane</title><body style="margin:0;background:radial-gradient(circle at top,#17365c,#071225 60%);color:#f4f0e7;font:16px system-ui;display:grid;min-height:100vh;place-items:center"><main style="max-width:420px;padding:30px;text-align:center"><div style="font-size:54px">✈️</div><p style="letter-spacing:3px;color:#ffe7a8;font-weight:800">PAPER PLANE</p><h1>${safeName} convidou-te</h1><p style="color:#c5d2e5">Adiciona este copiloto no Paper Plane para poderem trocar aviões e, depois de uma resposta mútua, acender a Chama do Deserto.</p><div style="padding:16px;border:1px solid #d8b86d;border-radius:18px;background:#132642;font-size:22px;font-weight:800;color:#ffe7a8">@${safeHandle}</div><a href="paperplane://invite?handle=${encodeURIComponent(safeHandle)}" style="display:inline-block;margin:18px 0 8px;padding:13px 20px;border-radius:999px;background:linear-gradient(120deg,#28d8ff,#1677f8,#8542eb);color:#fff;font-weight:800;text-decoration:none">Abrir no Paper Plane</a><p style="color:#aebed4;font-size:13px">Se a aplicação não abrir, entra em Amigos, pesquisa <strong>@${safeHandle}</strong> e envia um pedido.</p></main></body></html>`;
     return new Response(page, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
   }
 
@@ -1717,12 +1819,6 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     return json({ ok: true, missionKey, xpAwarded: mission.xp, gamification: await loadGamification(uid, env) });
   }
 
-  if (method === "POST" && path === "/v1/quiz/attempts") {
-    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
-    if (!body) return json({ error: "INVALID_JSON" }, 400);
-    return awardQuizAttempt(uid, body, env);
-  }
-
 
   if (method === "POST" && path === "/v1/presence/heartbeat") {
     const result = await env.DB.prepare(
@@ -1880,13 +1976,13 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
               CASE WHEN c.user_a = ? THEN c.user_b ELSE c.user_a END AS other_uid,
               u.pilot_name, u.pilot_handle, u.avatar_url, u.last_seen_at,
               CASE WHEN u.country_visible = 1 THEN u.country_code ELSE NULL END AS country_code,
-              (SELECT m.id FROM chat_messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message_id,
-              (SELECT m.sender_uid FROM chat_messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message_sender_uid,
-              (SELECT m.message_language_tag FROM chat_messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message_language_tag,
-              (SELECT COUNT(*) FROM chat_messages m WHERE m.conversation_id = c.id AND m.sender_uid <> ? AND m.read_at IS NULL) AS unread_count,
-              (SELECT m.message_text FROM chat_messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,
-              (SELECT m.created_at FROM chat_messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message_at,
-              (SELECT m.read_at FROM chat_messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message_read_at,
+              (SELECT m.id FROM chat_messages m WHERE m.conversation_id = c.id AND m.moderation_state = 'SAFE' ORDER BY m.created_at DESC LIMIT 1) AS last_message_id,
+              (SELECT m.sender_uid FROM chat_messages m WHERE m.conversation_id = c.id AND m.moderation_state = 'SAFE' ORDER BY m.created_at DESC LIMIT 1) AS last_message_sender_uid,
+              (SELECT m.message_language_tag FROM chat_messages m WHERE m.conversation_id = c.id AND m.moderation_state = 'SAFE' ORDER BY m.created_at DESC LIMIT 1) AS last_message_language_tag,
+              (SELECT COUNT(*) FROM chat_messages m WHERE m.conversation_id = c.id AND m.sender_uid <> ? AND m.moderation_state = 'SAFE' AND m.read_at IS NULL) AS unread_count,
+              (SELECT m.message_text FROM chat_messages m WHERE m.conversation_id = c.id AND m.moderation_state = 'SAFE' ORDER BY m.created_at DESC LIMIT 1) AS last_message,
+              (SELECT m.created_at FROM chat_messages m WHERE m.conversation_id = c.id AND m.moderation_state = 'SAFE' ORDER BY m.created_at DESC LIMIT 1) AS last_message_at,
+              (SELECT m.read_at FROM chat_messages m WHERE m.conversation_id = c.id AND m.moderation_state = 'SAFE' ORDER BY m.created_at DESC LIMIT 1) AS last_message_read_at,
               c.ended_at,
               c.created_at,
               (SELECT COUNT(*) FROM airplanes a WHERE a.sender_uid IN (c.user_a, c.user_b)
@@ -1981,36 +2077,26 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     ).bind(uid).first<{ count: number }>();
     if (Number(recent?.count ?? 0) >= 40) return json({ error: "CHAT_RATE_LIMIT" }, 429);
 
-    const moderation = await moderate(env, message);
-    if (moderation.state === "TEMPORARY_UNAVAILABLE") {
-      return json({
-        error: "MODERATION_TEMPORARILY_UNAVAILABLE",
-        message: "A verificação de segurança está indisponível. A mensagem privada não foi enviada; tenta novamente mais tarde.",
-      }, 503);
-    }
-    if (moderation.state !== "SAFE") {
-      return json({
-        error: "MESSAGE_REQUIRES_REVIEW",
-        message: "Esta mensagem não pode ser enviada como está. Revê o texto e tenta novamente.",
-        categories: moderation.categories,
-      }, 422);
-    }
     const sender = await requireUser(uid, env);
     const languageTag = normalizeLanguage(body.language) ?? normalizeLanguage(sender?.preferred_language) ?? "pt";
     const id = uuid();
     const createdAt = isoNow();
     await env.DB.batch([
       env.DB.prepare(
-        "INSERT INTO chat_messages(id, conversation_id, sender_uid, message_text, message_language_tag, moderation_state, created_at) VALUES (?, ?, ?, ?, ?, 'SAFE', ?)",
+        "INSERT INTO chat_messages(id, conversation_id, sender_uid, message_text, message_language_tag, moderation_state, moderation_categories, created_at) VALUES (?, ?, ?, ?, ?, 'PENDING', '[]', ?)",
       ).bind(id, conversation.id, uid, message, languageTag, createdAt),
       env.DB.prepare(
         "UPDATE conversations SET last_message_at = ?, hidden_at_a = CASE WHEN user_a = ? THEN NULL ELSE hidden_at_a END, hidden_at_b = CASE WHEN user_b = ? THEN NULL ELSE hidden_at_b END WHERE id = ?",
       ).bind(createdAt, uid, uid, conversation.id),
     ]);
-    ctx.waitUntil(notifyChatMessage(otherUid, conversation.id, env));
+    ctx.waitUntil(processPendingChatMessage(id, env));
     return json({
-      message: { id, conversation_id: conversation.id, sender_uid: uid, message_text: message, message_language_tag: languageTag, created_at: createdAt },
-    }, 201);
+      message: {
+        id, conversation_id: conversation.id, sender_uid: uid, message_text: message,
+        message_language_tag: languageTag, moderation_state: "PENDING", created_at: createdAt,
+      },
+      status: "QUEUED",
+    }, 202);
   }
 
   const airplaneDeleteMatch = path.match(/^\/v1\/airplanes\/([^/]+)$/);
@@ -2059,12 +2145,12 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     ).bind(uid, uid, chatMatch[1]).run();
     if ((conversation as { kind?: string }).kind === "CHAT") {
       await env.DB.prepare(
-        "UPDATE chat_messages SET read_at = ? WHERE conversation_id = ? AND sender_uid <> ? AND read_at IS NULL",
+        "UPDATE chat_messages SET read_at = ? WHERE conversation_id = ? AND sender_uid <> ? AND read_at IS NULL AND moderation_state = 'SAFE'",
       ).bind(isoNow(), chatMatch[1], uid).run();
     }
     const messages = await env.DB.prepare(
-      "SELECT id, sender_uid, message_text, message_language_tag, created_at, read_at FROM chat_messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 150",
-    ).bind(chatMatch[1]).all();
+      "SELECT id, sender_uid, message_text, message_language_tag, moderation_state, created_at, read_at FROM chat_messages WHERE conversation_id = ? AND (moderation_state = 'SAFE' OR sender_uid = ?) ORDER BY created_at DESC LIMIT 150",
+    ).bind(chatMatch[1], uid).all();
     let chama: Record<string, unknown> | null = null;
     if ((conversation as { kind?: string }).kind === "CHAMA") {
       const history = await env.DB.prepare(
@@ -3028,11 +3114,11 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   if (method === "GET" && path === "/v1/open-sky") {
     const country = text(url.searchParams.get("country"), 2).toUpperCase() || null;
     const requestedLanguage = url.searchParams.get("language");
-    const language = requestedLanguage === "en" || requestedLanguage === "pt" ? requestedLanguage : null;
+    const language = normalizeLanguage(requestedLanguage);
     const requestedFeed = text(url.searchParams.get("feed"), 16).toUpperCase();
     const feed = ["FOR_YOU", "FOLLOWING", "POPULAR"].includes(requestedFeed) ? requestedFeed : "FOR_YOU";
     const rows = await env.DB.prepare(
-      `SELECT a.id, a.message_text, a.message_language, a.mood, a.sender_country_code, a.created_at,
+      `SELECT a.id, a.message_text, a.message_language, a.message_language_tag, a.mood, a.sender_country_code, a.created_at,
               a.plane_model, p.likes_count,
               u.pilot_name, u.pilot_handle, u.avatar_url,
               CASE WHEN a.sender_uid = ? THEN 1 ELSE 0 END AS is_own,
@@ -3101,21 +3187,26 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     const requestedPage = Number.parseInt(url.searchParams.get("page") ?? "0", 10);
     const page = Number.isFinite(requestedPage) ? Math.min(1000, Math.max(0, requestedPage)) : 0;
     const rows = await env.DB.prepare(
-      `SELECT r.id, r.message_text, r.created_at, r.sender_uid,
+      `SELECT r.id, r.message_text, r.created_at, r.sender_uid, r.moderation_state,
               u.pilot_name, u.pilot_handle, u.avatar_url,
               CASE WHEN u.country_visible = 1 THEN u.country_code ELSE NULL END AS country_code,
               CASE WHEN r.sender_uid = ? THEN 1 ELSE 0 END AS is_own
        FROM public_replies r
        JOIN users u ON u.uid = r.sender_uid
-       WHERE r.airplane_id = ? AND r.moderation_state = 'SAFE'
-         AND NOT EXISTS (
-           SELECT 1 FROM blocks b
-           WHERE (b.blocker_uid = ? AND b.blocked_uid = r.sender_uid)
-              OR (b.blocker_uid = r.sender_uid AND b.blocked_uid = ?)
+       WHERE r.airplane_id = ? AND (
+         (r.sender_uid = ? AND r.moderation_state IN ('PENDING', 'REVIEW', 'UNSAFE'))
+         OR (
+           r.moderation_state = 'SAFE'
+           AND NOT EXISTS (
+             SELECT 1 FROM blocks b
+             WHERE (b.blocker_uid = ? AND b.blocked_uid = r.sender_uid)
+                OR (b.blocker_uid = r.sender_uid AND b.blocked_uid = ?)
+           )
          )
+       )
        ORDER BY r.created_at ASC, r.id ASC
        LIMIT 51 OFFSET ?`,
-    ).bind(uid, publicRepliesMatch[1], uid, uid, page * 50).all();
+    ).bind(uid, publicRepliesMatch[1], uid, uid, uid, page * 50).all();
     const results = rows.results ?? [];
     const hasMore = results.length > 50;
     return json({ items: results.slice(0, 50), hasMore, page });
@@ -3145,27 +3236,21 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
          (SELECT COUNT(*) FROM public_replies WHERE sender_uid = ? AND created_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')) AS count`,
     ).bind(uid, uid).first<{ count: number }>();
     if (Number(hourlyActivity?.count ?? 0) >= 10) return json({ error: "RATE_LIMIT_EXCEEDED" }, 429);
-    const moderation = await moderate(env, message);
-    if (moderation.state === "UNSAFE") return json({ error: "MESSAGE_NOT_ALLOWED" }, 422);
-    if (moderation.state === "TEMPORARY_UNAVAILABLE") {
-      return json({
-        error: "MODERATION_TEMPORARILY_UNAVAILABLE",
-        message: "Safety checks are temporarily unavailable. Your reply was not sent; please try again.",
-      }, 503);
-    }
     const id = uuid();
-    const moderationState = moderation.state === "SAFE" ? "SAFE" : "REVIEW";
     try {
-      await env.DB.prepare("INSERT INTO public_replies(id, airplane_id, sender_uid, message_text, moderation_state) VALUES (?, ?, ?, ?, ?)")
-        .bind(id, publicRepliesMatch[1], uid, message, moderationState).run();
+      await env.DB.prepare("INSERT INTO public_replies(id, airplane_id, sender_uid, message_text, moderation_state) VALUES (?, ?, ?, ?, 'PENDING')")
+        .bind(id, publicRepliesMatch[1], uid, message).run();
     } catch (error) {
       const reason = String(error);
       if (reason.includes("PAPER_PLANE_RATE_LIMIT")) return json({ error: "RATE_LIMIT_EXCEEDED" }, 429);
       throw error;
     }
-    return moderationState === "SAFE"
-      ? json({ id, status: "PUBLISHED" }, 201)
-      : json({ id, status: "HELD_REVIEW" }, 202);
+    ctx.waitUntil(processPendingPublicReply(id, env));
+    return json({
+      id,
+      status: "QUEUED",
+      message: "Reply received. It will appear after its safety check.",
+    }, 202);
   }
 
   const translationMatch = path.match(/^\/v1\/airplanes\/([^/]+)\/translation$/);
@@ -3213,7 +3298,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
            FROM chat_messages m
            JOIN conversations c ON c.id = m.conversation_id
            WHERE (c.user_a = ? OR c.user_b = ?) AND c.kind = 'CHAT'
-             AND m.sender_uid <> ? AND m.id IN (${placeholders})
+             AND m.sender_uid <> ? AND m.moderation_state = 'SAFE' AND m.id IN (${placeholders})
            ORDER BY m.created_at ASC`,
         ).bind(uid, uid, uid, ...requestedIds).all<{
           id: string; message_text: string; message_language_tag: string;
@@ -3221,7 +3306,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       : await env.DB.prepare(
           `SELECT id, message_text, message_language_tag
            FROM chat_messages
-           WHERE conversation_id = ? AND sender_uid <> ? AND id IN (${placeholders})
+           WHERE conversation_id = ? AND sender_uid <> ? AND moderation_state = 'SAFE' AND id IN (${placeholders})
            ORDER BY created_at ASC`,
         ).bind(chatTranslationsMatch[1], uid, ...requestedIds).all<{
           id: string; message_text: string; message_language_tag: string;
@@ -3257,7 +3342,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     ).bind(chatTranslationMatch[1], uid, uid).first();
     if (!conversation) return json({ error: "CHAT_NOT_FOUND" }, 404);
     const message = await env.DB.prepare(
-      "SELECT id, message_text, message_language_tag FROM chat_messages WHERE id = ? AND conversation_id = ? LIMIT 1",
+      "SELECT id, message_text, message_language_tag FROM chat_messages WHERE id = ? AND conversation_id = ? AND moderation_state = 'SAFE' LIMIT 1",
     ).bind(chatTranslationMatch[2], chatTranslationMatch[1]).first<{ id: string; message_text: string; message_language_tag: string }>();
     if (!message) return json({ error: "NOT_FOUND" }, 404);
     const source = normalizeLanguage(message.message_language_tag) ?? "pt";
@@ -3277,7 +3362,7 @@ export default {
     // Serve the public product website from this same Worker while keeping
     // API and invitation endpoints on their existing handlers.
     const url = new URL(request.url);
-    const staticPaths = new Set(["/", "/privacy", "/terms", "/about", "/news", "/support", "/faq", "/styles.css", "/site.js", "/favicon.svg", "/robots.txt", "/sitemap.xml"]);
+    const staticPaths = new Set(["/", "/privacy", "/terms", "/about", "/news", "/support", "/faq", "/styles.css", "/site.js", "/favicon.svg", "/robots.txt", "/sitemap.xml", "/.well-known/assetlinks.json"]);
     if (request.method === "GET" && env.ASSETS && staticPaths.has(url.pathname)) {
       if (url.pathname !== "/" && !url.pathname.includes(".")) url.pathname += ".html";
       return env.ASSETS.fetch(new Request(url.toString(), request));
@@ -3333,13 +3418,13 @@ export default {
          ) <= strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days')`,
     ).bind(isoNow()).run();
 
-    // Retry saved airplanes when the moderation provider was temporarily unavailable.
+    // Retry accepted content queued while the safety provider was unavailable.
     const pending = await env.DB.prepare(
       "SELECT id FROM airplanes WHERE status = 'QUEUED' AND moderation_state = 'PENDING' AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at ASC LIMIT 30",
     ).bind(isoNow()).all<{ id: string }>();
-    for (const plane of pending.results ?? []) {
-      await processPendingAirplane(plane.id, env);
-    }
+    for (const plane of pending.results ?? []) await processPendingAirplane(plane.id, env);
+    await processPendingPublicReplies(env);
+    await processPendingChatMessages(env);
 
     // Recheck legacy technical holds only after another fresh primary guard decision.
     await releasePreviouslyHeldSafeMessages(env);

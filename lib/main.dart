@@ -14,12 +14,12 @@ import 'services/paper_plane_auth.dart';
 import 'services/paper_plane_notifications.dart';
 import 'services/paper_plane_analytics.dart';
 import 'services/paper_plane_localization.dart';
+import 'services/paper_plane_deep_links.dart';
 import 'screens/account_screen.dart';
 import 'screens/pilot_profile_setup_screen.dart';
 import 'screens/first_flight_workshop_screen.dart';
 import 'screens/support_screen.dart';
 import 'screens/chat_hub_screen.dart';
-import 'screens/quiz_screen.dart';
 import 'widgets/report_dialog.dart';
 import 'widgets/pilot_avatar.dart';
 
@@ -54,10 +54,13 @@ class _PaperPlaneAppState extends State<PaperPlaneApp> {
   @override
   void initState() {
     super.initState();
+    PaperPlaneLocale.machineTranslationLoader =
+        (texts, language) => PaperPlaneApi.instance.translateInterfaceTexts(texts, language);
     _initializePlatformServices();
   }
 
   Future<void> _initializePlatformServices() async {
+    unawaited(PaperPlaneDeepLinks.instance.initialize());
     try {
       await FirebaseRuntime.initialize().timeout(const Duration(seconds: 15));
     } catch (error) {
@@ -101,7 +104,7 @@ class _PaperPlaneAppState extends State<PaperPlaneApp> {
       valueListenable: PaperPlaneLocale.current,
       builder: (context, locale, _) => MaterialApp(
       locale: locale,
-      supportedLocales: const [Locale('pt'), Locale('en'), Locale('es'), Locale('fr'), Locale('de')],
+      supportedLocales: const [Locale('af'), Locale('am'), Locale('ar'), Locale('ast'), Locale('az'), Locale('ba'), Locale('be'), Locale('bn'), Locale('br'), Locale('bs'), Locale('bg'), Locale('ca'), Locale('ceb'), Locale('cs'), Locale('cy'), Locale('da'), Locale('de'), Locale('el'), Locale('en'), Locale('es'), Locale('et'), Locale('fa'), Locale('fi'), Locale('fr'), Locale('ff'), Locale('fy'), Locale('ga'), Locale('gd'), Locale('gl'), Locale('gu'), Locale('ha'), Locale('he'), Locale('hi'), Locale('hr'), Locale('ht'), Locale('hu'), Locale('hy'), Locale('id'), Locale('ig'), Locale('ilo'), Locale('is'), Locale('it'), Locale('ja'), Locale('jv'), Locale('ka'), Locale('kk'), Locale('km'), Locale('kn'), Locale('ko'), Locale('lb'), Locale('lg'), Locale('ln'), Locale('lo'), Locale('lt'), Locale('lv'), Locale('mk'), Locale('mg'), Locale('ml'), Locale('mn'), Locale('mr'), Locale('ms'), Locale('my'), Locale('ne'), Locale('nl'), Locale('no'), Locale('ns'), Locale('oc'), Locale('or'), Locale('pa'), Locale('pl'), Locale('ps'), Locale('pt'), Locale('ro'), Locale('ru'), Locale('sd'), Locale('si'), Locale('sk'), Locale('sl'), Locale('so'), Locale('sq'), Locale('sr'), Locale('ss'), Locale('su'), Locale('sv'), Locale('sw'), Locale('ta'), Locale('th'), Locale('tl'), Locale('tn'), Locale('tr'), Locale('uk'), Locale('ur'), Locale('uz'), Locale('vi'), Locale('wo'), Locale('xh'), Locale('yi'), Locale('yo'), Locale('zh'), Locale('zu')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       scaffoldMessengerKey: PaperPlaneNotifications.scaffoldMessengerKey,
       title: 'Paper Plane',
@@ -785,7 +788,6 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   bool _sessionTransitioning = false;
   Timer? _presenceTimer;
 
-
   @override
   void initState() {
     super.initState();
@@ -808,6 +810,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     PaperPlaneNotifications.onOpenSentPlane = _openSentPlaneFromNotification;
     PaperPlaneNotifications.onOpenChat = _openChatFromNotification;
     PaperPlaneNotifications.onOpenOpenSky = _openOpenSkyAfterPublish;
+    PaperPlaneDeepLinks.pendingFriendHandle.addListener(_consumePendingFriendInvite);
     unawaited(PaperPlaneNotifications.registerDeviceIfAuthorized());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -826,6 +829,24 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       if (firstFlightId != null && firstFlightId.isNotEmpty) {
         ppPush(context, FlightScreen(airplaneId: firstFlightId));
       }
+      _consumePendingFriendInvite();
+    });
+  }
+
+  void _consumePendingFriendInvite() {
+    final handle = PaperPlaneDeepLinks.pendingFriendHandle.value;
+    if (!mounted || handle == null || handle.isEmpty) return;
+    PaperPlaneDeepLinks.pendingFriendHandle.value = null;
+    _selectTab(3);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ppPush(
+        context,
+        ChatHubScreen(
+          onExplore: () => _selectTab(1),
+          initialHandle: handle,
+        ),
+      );
     });
   }
 
@@ -989,6 +1010,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     PaperPlaneNotifications.onOpenSentPlane = null;
     PaperPlaneNotifications.onOpenChat = null;
     PaperPlaneNotifications.onOpenOpenSky = null;
+    PaperPlaneDeepLinks.pendingFriendHandle.removeListener(_consumePendingFriendInvite);
     super.dispose();
   }
 
@@ -1291,7 +1313,7 @@ class _HomePageState extends State<HomePage> {
           PlaneText('O teu mundo, a uma mensagem de distância.',
             style: const TextStyle(fontSize: 24, height: 1.08, fontWeight: FontWeight.w900, letterSpacing: -0.5)),
           const SizedBox(height: 5),
-          const PlaneText('Descobre pessoas, ideias e culturas em todo o mundo.',
+          const PlaneText('Descobre pessoas, mensagens e perspetivas de todo o mundo.',
             style: TextStyle(color: Colors.white60, fontSize: 12, height: 1.45)),
           const SizedBox(height: 16),
           Container(
@@ -1371,11 +1393,11 @@ class _HomePageState extends State<HomePage> {
             )),
             const SizedBox(width: 10),
             Expanded(child: _featureCard(
-              icon: Icons.stars_rounded,
-              title: 'Quiz do mundo',
-              subtitle: 'Joga e ganha XP',
-              gradient: const [Color(0xFF38206D), Color(0xFF142C62)],
-              onTap: () => ppPush(context, const QuizScreen()),
+              icon: Icons.people_alt_rounded,
+              title: 'Amigos pelo mundo',
+              subtitle: 'Encontra pessoas e conversa',
+              gradient: const [Color(0xFF123E72), Color(0xFF174B59)],
+              onTap: widget.onOpenFriends,
             )),
           ]),
           if (_firstFlightState == 'READY_TO_LAUNCH') ...[
@@ -1551,12 +1573,6 @@ class MorePage extends StatelessWidget {
             icon: Icons.public_rounded, color: Color(0xFF36CFFF),
             title: 'Atlas mundial', subtitle: 'Explora países e rotas dos voos',
             destination: SkyAtlasScreen(),
-          ),
-          const SizedBox(height: 9),
-          const _MoreEntry(
-            icon: Icons.quiz_rounded, color: Color(0xFFAC80FF),
-            title: 'Quiz do mundo', subtitle: 'Testa os teus conhecimentos e ganha XP',
-            destination: QuizScreen(),
           ),
           const SizedBox(height: 9),
           const _MoreEntry(
@@ -4595,6 +4611,8 @@ class _OpenSkyPageState extends State<OpenSkyPage> {
   String? _selectedCountry;
   String _feedMode = 'FOR_YOU';
   final Set<String> _likingIds = <String>{};
+  final Map<String, String> _translatedPublicMessages = <String, String>{};
+  final Set<String> _translatingPublicMessages = <String>{};
 
   @override
   void initState() {
@@ -4639,6 +4657,40 @@ class _OpenSkyPageState extends State<OpenSkyPage> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: PlaneText(message)));
     } finally {
       _likingIds.remove(id);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _togglePublicTranslation(Map<String, dynamic> message) async {
+    final id = message['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+    if (_translatedPublicMessages.containsKey(id)) {
+      setState(() => _translatedPublicMessages.remove(id));
+      return;
+    }
+    if (!_translatingPublicMessages.add(id)) return;
+    setState(() {});
+    try {
+      final result = await PaperPlaneApi.instance.translatePlane(
+        id,
+        PaperPlaneLocale.current.value.languageCode,
+      );
+      final translated = result['text']?.toString() ?? '';
+      if (translated.isEmpty) throw const PaperPlaneApiException(
+        'TRANSLATION_UNAVAILABLE', 'A tradução não está disponível neste momento.',
+      );
+      if (!mounted) return;
+      setState(() => _translatedPublicMessages[id] = translated);
+    } catch (error) {
+      if (!mounted) return;
+      final messageText = error is PaperPlaneApiException
+          ? error.message
+          : 'Não foi possível traduzir esta publicação.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: PlaneText(messageText), behavior: SnackBarBehavior.floating),
+      );
+    } finally {
+      _translatingPublicMessages.remove(id);
       if (mounted) setState(() {});
     }
   }
@@ -4771,6 +4823,23 @@ class _OpenSkyPageState extends State<OpenSkyPage> {
                                             ]),
                                             const SizedBox(height: 5),
                                             PlaneText(item['message_text']?.toString() ?? '', style: const TextStyle(color: Colors.white70, fontSize: 12, height: 1.4)),
+                                            if (item['is_own'] == 1 && item['moderation_state'] == 'PENDING') ...[
+                                              const SizedBox(height: 7),
+                                              const Row(mainAxisSize: MainAxisSize.min, children: [
+                                                SizedBox(width: 11, height: 11, child: CircularProgressIndicator(strokeWidth: 1.7, color: Color(0xFFFFD978))),
+                                                SizedBox(width: 6),
+                                                PlaneText('A verificar · só tu vês esta resposta por enquanto.',
+                                                  style: TextStyle(color: Color(0xFFFFD978), fontSize: 9, fontWeight: FontWeight.w700)),
+                                              ]),
+                                            ] else if (item['is_own'] == 1 && item['moderation_state'] == 'REVIEW') ...[
+                                              const SizedBox(height: 7),
+                                              const PlaneText('A resposta está retida para revisão de segurança.',
+                                                style: TextStyle(color: Color(0xFFFFD978), fontSize: 9, fontWeight: FontWeight.w700)),
+                                            ] else if (item['is_own'] == 1 && item['moderation_state'] == 'UNSAFE') ...[
+                                              const SizedBox(height: 7),
+                                              const PlaneText('A resposta foi removida pelo filtro de segurança e não está visível para outras pessoas.',
+                                                style: TextStyle(color: Color(0xFFFF9DAD), fontSize: 9, fontWeight: FontWeight.w700)),
+                                            ],
                                             const SizedBox(height: 5),
                                             PlaneText(_timeAgo(item['created_at']?.toString()), style: const TextStyle(color: Colors.white38, fontSize: 9)),
                                           ],
@@ -4818,7 +4887,7 @@ class _OpenSkyPageState extends State<OpenSkyPage> {
                             final status = response['status']?.toString();
                             final notice = status == 'PUBLISHED'
                                 ? 'A tua resposta já está publicada no Open Sky.'
-                                : 'A tua resposta foi recebida e aguarda revisão de segurança.';
+                                : 'A tua resposta foi recebida. A verificação acontece em segundo plano; só aparece para as outras pessoas quando for aprovada.';
                             ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: PlaneText(notice)));
                             _refresh();
                           }
@@ -4888,7 +4957,7 @@ class _OpenSkyPageState extends State<OpenSkyPage> {
             const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               PlaneText('Explorar', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, letterSpacing: -0.7)),
               SizedBox(height: 3),
-              PlaneText('Descobre mensagens, ideias e culturas de todo o mundo.', style: TextStyle(color: Colors.white60, fontSize: 12)),
+              PlaneText('Descobre mensagens e perspetivas de todo o mundo.', style: TextStyle(color: Colors.white60, fontSize: 12)),
             ])),
             IconButton(
               tooltip: PaperPlaneLocale.translate('Caixa de entrada'),
@@ -4933,7 +5002,7 @@ class _OpenSkyPageState extends State<OpenSkyPage> {
                   const Spacer(),
                   const PlaneText('O mundo\nà distância\nde um avião.', style: TextStyle(color: Colors.white, fontSize: 22, height: 1.0, fontWeight: FontWeight.w900)),
                   const SizedBox(height: 7),
-                  const PlaneText('Partilha uma ideia e descobre pessoas em todo o mundo.', style: TextStyle(color: Colors.white70, fontSize: 9, height: 1.35)),
+                  const PlaneText('Partilha uma mensagem e conhece pessoas em todo o mundo.', style: TextStyle(color: Colors.white70, fontSize: 9, height: 1.35)),
                   const SizedBox(height: 10),
                   SizedBox(
                     height: 34,
@@ -5115,10 +5184,40 @@ class _OpenSkyPageState extends State<OpenSkyPage> {
                           Padding(
                             padding: const EdgeInsets.only(right: 34),
                             child: PlaneText(
-                              message['message_text']?.toString() ?? '',
+                              _translatedPublicMessages[message['id']?.toString() ?? ''] ??
+                                  message['message_text']?.toString() ?? '',
                               style: const TextStyle(fontSize: 14, height: 1.5, fontWeight: FontWeight.w600),
                             ),
                           ),
+                          if ((message['message_language_tag'] ?? message['message_language'] ?? 'pt')
+                                  .toString().split('-').first != PaperPlaneLocale.current.value.languageCode) ...[
+                            const SizedBox(height: 4),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: _translatingPublicMessages.contains(message['id']?.toString())
+                                    ? null
+                                    : () => _togglePublicTranslation(message),
+                                icon: _translatingPublicMessages.contains(message['id']?.toString())
+                                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                                    : const Icon(Icons.translate_rounded, size: 15),
+                                label: PlaneText(
+                                  _translatingPublicMessages.contains(message['id']?.toString())
+                                      ? 'A traduzir…'
+                                      : _translatedPublicMessages.containsKey(message['id']?.toString())
+                                          ? 'Ver original'
+                                          : 'Traduzir',
+                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                                ),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: ppBlueLight,
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                ),
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 10),
                           Container(
                             width: 54,
@@ -5467,12 +5566,6 @@ class _ProfilePageState extends State<ProfilePage> {
               title: 'Atlas do Céu',
               subtitle: 'Países ligados às tuas cartas e modelos utilizados',
               onTap: () => ppPush(context, const SkyAtlasScreen()),
-            ),
-            _ProfileLink(
-              icon: Icons.quiz_rounded,
-              title: 'Quiz offline',
-              subtitle: 'Geografia, natureza e cultura',
-              onTap: () => ppPush(context, const QuizScreen()),
             ),
             const SectionTitle('Conta e preferências'),
             _ProfileLink(icon: Icons.manage_accounts_outlined, title: 'A minha conta', subtitle: 'Google · Email e palavra-passe', onTap: () => ppPush(context, AccountScreen(onAuthenticated: (_) => Navigator.of(context).pop()))),
@@ -6135,11 +6228,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _loadingLanguage = true;
 
   static const Map<String, String> _languageNames = {
-    'pt': 'Português',
-    'en': 'English',
-    'es': 'Español',
-    'fr': 'Français',
-    'de': 'Deutsch',
+    'af': 'Afrikaans', 'am': 'አማርኛ', 'ar': 'العربية', 'ast': 'Asturianu',
+    'az': 'Azərbaycanca', 'ba': 'Башҡортса', 'be': 'Беларуская', 'bn': 'বাংলা',
+    'br': 'Brezhoneg',
+    'bs': 'Bosanski', 'bg': 'Български', 'ca': 'Català', 'ceb': 'Cebuano', 'cs': 'Čeština',
+    'cy': 'Cymraeg', 'da': 'Dansk', 'de': 'Deutsch', 'el': 'Ελληνικά',
+    'en': 'English', 'es': 'Español', 'et': 'Eesti', 'fa': 'فارسی',
+    'fi': 'Suomi', 'fr': 'Français', 'ff': 'Fulfulde', 'fy': 'Frysk',
+    'ga': 'Gaeilge', 'gd': 'Gàidhlig', 'gl': 'Galego',
+    'gu': 'ગુજરાતી', 'ha': 'Hausa', 'he': 'עברית', 'hi': 'हिन्दी',
+    'hr': 'Hrvatski', 'ht': 'Kreyòl ayisyen',
+    'hu': 'Magyar', 'hy': 'Հայերեն', 'id': 'Bahasa Indonesia',
+    'ig': 'Igbo', 'ilo': 'Ilokano', 'is': 'Íslenska',
+    'it': 'Italiano', 'ja': '日本語', 'jv': 'Basa Jawa', 'ka': 'ქართული',
+    'kk': 'Қазақша', 'km': 'ខ្មែរ', 'kn': 'ಕನ್ನಡ', 'ko': '한국어',
+    'lb': 'Lëtzebuergesch', 'lg': 'Luganda', 'ln': 'Lingála',
+    'lo': 'ລາວ', 'lt': 'Lietuvių', 'lv': 'Latviešu', 'mk': 'Македонски',
+    'mg': 'Malagasy', 'ml': 'മലയാളം', 'mn': 'Монгол', 'mr': 'मराठी',
+    'ms': 'Bahasa Melayu',
+    'my': 'မြန်မာ', 'ne': 'नेपाली', 'nl': 'Nederlands', 'no': 'Norsk',
+    'ns': 'Sepedi', 'oc': 'Occitan', 'or': 'ଓଡ଼ିଆ',
+    'pa': 'ਪੰਜਾਬੀ', 'pl': 'Polski', 'ps': 'پښتو', 'pt': 'Português',
+    'ro': 'Română', 'ru': 'Русский', 'sd': 'سنڌي', 'si': 'සිංහල',
+    'sk': 'Slovenčina',
+    'sl': 'Slovenščina', 'so': 'Soomaali', 'sq': 'Shqip', 'sr': 'Српски',
+    'ss': 'siSwati', 'su': 'Basa Sunda', 'sv': 'Svenska',
+    'sw': 'Kiswahili', 'ta': 'தமிழ்', 'th': 'ไทย', 'tl': 'Filipino',
+    'tn': 'Setswana',
+    'tr': 'Türkçe', 'uk': 'Українська', 'ur': 'اردو', 'uz': 'Oʻzbekcha',
+    'vi': 'Tiếng Việt', 'wo': 'Wolof', 'xh': 'isiXhosa',
+    'yi': 'ייִדיש', 'yo': 'Yorùbá', 'zh': '中文',
+    'zu': 'isiZulu',
   };
 
   @override
@@ -6200,7 +6319,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const PlaneText('Idioma da aplicação', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
             const SizedBox(height: 6),
             const PlaneText(
-              'A aplicação, os aviões recebidos e as notificações usam este idioma.',
+              'A aplicação pode traduzir a interface, as mensagens e as publicações em até 100 idiomas suportados.',
               style: TextStyle(color: Colors.white60, fontSize: 12),
             ),
             const SizedBox(height: 10),
@@ -6274,11 +6393,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _ProfileLink(icon: Icons.help_outline, title: 'Ajuda e suporte', subtitle: 'Comunicar problemas e acompanhar pedidos', onTap: () => ppPush(context, const SupportScreen())),
         const SectionTitle('Informação do Paper Plane'),
         _ProfileLink(icon: Icons.public_outlined, title: 'Site oficial', subtitle: 'Conhece o projeto e acompanha as novidades', onTap: () => _openWebsitePage('/')),
-        _ProfileLink(icon: Icons.info_outline_rounded, title: 'Sobre o Paper Plane', subtitle: 'A ideia e os princípios do aplicativo', onTap: () => _openWebsitePage('/about')),
+        _ProfileLink(icon: Icons.info_outline_rounded, title: 'Sobre o Paper Plane', subtitle: 'O conceito e os princípios do aplicativo', onTap: () => _openWebsitePage('/about')),
         _ProfileLink(icon: Icons.newspaper_rounded, title: 'Novidades', subtitle: 'Notas de versão e melhorias', onTap: () => _openWebsitePage('/news')),
         _ProfileLink(icon: Icons.privacy_tip_outlined, title: 'Política de privacidade', subtitle: 'Como os teus dados são tratados', onTap: () => _openWebsitePage('/privacy')),
         _ProfileLink(icon: Icons.gavel_rounded, title: 'Termos e condições', subtitle: 'Regras de utilização', onTap: () => _openWebsitePage('/terms')),
-        _ProfileLink(icon: Icons.quiz_outlined, title: 'Perguntas frequentes', subtitle: 'Respostas sobre voos, notificações e segurança', onTap: () => _openWebsitePage('/faq')),
+        _ProfileLink(icon: Icons.help_outline_rounded, title: 'Perguntas frequentes', subtitle: 'Respostas sobre voos, notificações e segurança', onTap: () => _openWebsitePage('/faq')),
         _ProfileLink(icon: Icons.support_agent_rounded, title: 'Suporte no site', subtitle: 'Informação para resolver problemas', onTap: () => _openWebsitePage('/support')),
         const SizedBox(height: 12),
         const PlaneText('As notificações são sincronizadas com a conta e podem ser desativadas a qualquer momento.', style: TextStyle(color: Colors.white38, fontSize: 11)),

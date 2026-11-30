@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import '../services/paper_plane_localization.dart';
 import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:share_plus/share_plus.dart';
+import '../services/paper_plane_localization.dart';
 
 import '../services/paper_plane_api.dart';
 import '../widgets/chat_link_preview.dart';
@@ -13,11 +15,11 @@ import '../widgets/report_dialog.dart';
 const Color _chatNavy = Color(0xFF050B19);
 const Color _chatGold = Color(0xFF42D9FF);
 const Color _chatGoldBright = Color(0xFFB8F1FF);
-const Color _chatPanel = Color(0xDD0E203B);
 
 class ChatHubScreen extends StatefulWidget {
-  const ChatHubScreen({super.key, required this.onExplore});
+  const ChatHubScreen({super.key, required this.onExplore, this.initialHandle});
   final VoidCallback onExplore;
+  final String? initialHandle;
 
   @override
   State<ChatHubScreen> createState() => _ChatHubScreenState();
@@ -26,6 +28,7 @@ class ChatHubScreen extends StatefulWidget {
 class _ChatHubScreenState extends State<ChatHubScreen> {
   int _filter = 0;
   bool _loading = true;
+  bool _refreshing = false;
   bool _searchOpen = false;
   bool _searching = false;
   String? _error;
@@ -46,6 +49,14 @@ class _ChatHubScreenState extends State<ChatHubScreen> {
     super.initState();
     _myLanguage = PaperPlaneLocale.current.value.languageCode;
     PaperPlaneLocale.current.addListener(_onLocaleChanged);
+    final invitedHandle = widget.initialHandle?.trim().replaceFirst(RegExp(r'^@'), '');
+    if (invitedHandle != null && invitedHandle.isNotEmpty) {
+      _searchOpen = true;
+      _search.text = invitedHandle;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _searchPilots();
+      });
+    }
     _refresh();
     _poller = Timer.periodic(const Duration(seconds: 12), (_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
@@ -103,6 +114,8 @@ class _ChatHubScreenState extends State<ChatHubScreen> {
   }
 
   Future<void> _refresh({bool silent = false}) async {
+    if (_refreshing) return;
+    _refreshing = true;
     if (!silent && mounted) setState(() { _loading = true; _error = null; });
     try {
       final responses = await Future.wait([
@@ -138,6 +151,8 @@ class _ChatHubScreenState extends State<ChatHubScreen> {
             ? error.message
             : PaperPlaneLocale.translate('Não foi possível carregar as conversas.');
       });
+    } finally {
+      _refreshing = false;
     }
   }
 
@@ -321,13 +336,97 @@ class _ChatHubScreenState extends State<ChatHubScreen> {
     }
   }
 
-  Future<void> _copyInvite() async {
+  Future<void> _showInvite() async {
     if (_myHandle.isEmpty) {
       _notice(PaperPlaneLocale.translate('Completa primeiro o teu perfil de copiloto.'));
       return;
     }
-    await Clipboard.setData(ClipboardData(text: PaperPlaneApi.instance.buildFriendInviteLink(_myHandle)));
-    if (mounted) _notice(PaperPlaneLocale.translate('Link de convite copiado.'));
+    final inviteLink = PaperPlaneApi.instance.buildFriendInviteLink(_myHandle);
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: _chatNavy,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 8, 22, 26),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.flight_takeoff_rounded, color: _chatGoldBright, size: 32),
+              const SizedBox(height: 8),
+              const PlaneText('Convida alguém para o Paper Plane',
+                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 6),
+              const PlaneText('Partilha o QR ou o link. Quando a pessoa abrir o convite, o Paper Plane abre a pesquisa do teu perfil.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white60, fontSize: 12, height: 1.4)),
+              const SizedBox(height: 18),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(22),
+                  boxShadow: [BoxShadow(color: _chatGold.withOpacity(0.18), blurRadius: 24)],
+                ),
+                child: QrImageView(
+                  data: inviteLink,
+                  version: QrVersions.auto,
+                  size: 220,
+                  backgroundColor: Colors.white,
+                  eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Color(0xFF071326)),
+                  dataModuleStyle: const QrDataModuleStyle(
+                    dataModuleShape: QrDataModuleShape.square,
+                    color: Color(0xFF071326),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              SelectableText(inviteLink,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: _chatGoldBright, fontSize: 11)),
+              const SizedBox(height: 16),
+              Row(children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: inviteLink));
+                      if (sheetContext.mounted) Navigator.pop(sheetContext);
+                      _notice(PaperPlaneLocale.translate('Link de convite copiado.'));
+                    },
+                    icon: const Icon(Icons.copy_rounded),
+                    label: const PlaneText('Copiar link'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _chatGoldBright,
+                      side: BorderSide(color: _chatGold.withOpacity(0.5)),
+                      minimumSize: const Size.fromHeight(50),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () async {
+                      await SharePlus.instance.share(ShareParams(
+                        text: inviteLink,
+                        subject: 'Paper Plane — convite de amizade',
+                      ));
+                    },
+                    icon: const Icon(Icons.share_rounded),
+                    label: const PlaneText('Partilhar'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF1677F8),
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size.fromHeight(50),
+                    ),
+                  ),
+                ),
+              ]),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _notice(String message) {
@@ -388,9 +487,9 @@ class _ChatHubScreenState extends State<ChatHubScreen> {
               icon: Icon(_searchOpen ? Icons.close_rounded : Icons.search_rounded, color: _chatGoldBright, size: 25),
             ),
             IconButton(
-              onPressed: _copyInvite,
-              tooltip: PaperPlaneLocale.translate('Copiar link de convite'),
-              icon: const Icon(Icons.link_rounded, color: _chatGoldBright, size: 24),
+              onPressed: _showInvite,
+              tooltip: PaperPlaneLocale.translate('Convidar por QR ou link'),
+              icon: const Icon(Icons.qr_code_rounded, color: _chatGoldBright, size: 24),
             ),
             IconButton(
               onPressed: () => _refresh(),
@@ -590,7 +689,7 @@ class _ChatHubScreenState extends State<ChatHubScreen> {
       ],
       Row(children: [
         Expanded(child: _sectionTitle('Lista de amigos', friends.length.toString())),
-        TextButton.icon(onPressed: _copyInvite, icon: const Icon(Icons.link_rounded, size: 15),
+        TextButton.icon(onPressed: _showInvite, icon: const Icon(Icons.qr_code_rounded, size: 16),
           label: PlaneText('Convidar'), style: TextButton.styleFrom(foregroundColor: _chatGoldBright)),
       ]),
       const SizedBox(height: 8),
@@ -843,16 +942,16 @@ class _ChatHubScreenState extends State<ChatHubScreen> {
   }
 
   Widget _invitePanel() => InkWell(
-    onTap: _copyInvite,
+    onTap: _showInvite,
     borderRadius: BorderRadius.circular(18),
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 15),
       decoration: BoxDecoration(color: const Color(0xFF09172C), borderRadius: BorderRadius.circular(18),
         border: Border.all(color: _chatGold.withOpacity(0.48))),
       child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        const Icon(Icons.link_rounded, color: _chatGoldBright, size: 19),
+        const Icon(Icons.qr_code_rounded, color: _chatGoldBright, size: 19),
         const SizedBox(width: 9),
-        PlaneText('Copiar o meu link de convite',
+        PlaneText('Mostrar o meu QR de convite',
           style: const TextStyle(color: _chatGoldBright, fontWeight: FontWeight.w900, fontSize: 12)),
       ]),
     ),
@@ -930,6 +1029,7 @@ class _ChamaConversationScreenState extends State<ChamaConversationScreen> {
   final ScrollController _scroll = ScrollController();
   Timer? _poller;
   bool _loading = true;
+  bool _refreshing = false;
   bool _sending = false;
   String _name = '';
   String _handle = '';
@@ -954,7 +1054,11 @@ class _ChamaConversationScreenState extends State<ChamaConversationScreen> {
     _myLanguage = PaperPlaneLocale.current.value.languageCode;
     PaperPlaneLocale.current.addListener(_onLocaleChanged);
     _refresh();
-    _poller = Timer.periodic(const Duration(seconds: 4), (_) => _refresh(silent: true));
+    _poller = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        _refresh(silent: true);
+      }
+    });
   }
 
   @override
@@ -1068,6 +1172,8 @@ class _ChamaConversationScreenState extends State<ChamaConversationScreen> {
   }
 
   Future<void> _refresh({bool silent = false}) async {
+    if (_refreshing) return;
+    _refreshing = true;
     if (!silent && mounted) setState(() => _loading = true);
     try {
       final data = await PaperPlaneApi.instance.getChat(widget.conversationId);
@@ -1110,6 +1216,8 @@ class _ChamaConversationScreenState extends State<ChamaConversationScreen> {
         _loading = false;
         _error = error is PaperPlaneApiException ? error.message : 'Não foi possível carregar a conversa.';
       });
+    } finally {
+      _refreshing = false;
     }
   }
 
@@ -1613,6 +1721,7 @@ class _ChamaConversationScreenState extends State<ChamaConversationScreen> {
   Widget _messageBubble(Map<String, dynamic> message) {
     final isOwn = message['sender_uid']?.toString() == FirebaseAuth.instance.currentUser?.uid;
     final isOpeningPlane = message['id']?.toString().startsWith('plane:') == true;
+    final moderationState = message['moderation_state']?.toString() ?? 'SAFE';
     final original = message['message_text']?.toString() ?? '';
     final content = _translatedMessages[message['id']?.toString()] ?? original;
     final date = DateTime.tryParse(message['created_at']?.toString() ?? '');
@@ -1665,6 +1774,22 @@ class _ChamaConversationScreenState extends State<ChamaConversationScreen> {
             child: PlaneText(content, style: const TextStyle(fontSize: 14, height: 1.42)),
           ),
           ChatLinkPreview(key: ValueKey(message['id']?.toString() ?? content), message: content),
+          if (isOwn && !widget.isChama && moderationState == 'PENDING')
+            const Padding(
+              padding: EdgeInsets.only(top: 5, bottom: 3),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                SizedBox(width: 11, height: 11, child: CircularProgressIndicator(strokeWidth: 1.7, color: Color(0xFFFFD978))),
+                SizedBox(width: 6),
+                PlaneText('A verificar · só tu vês esta mensagem por enquanto.',
+                  style: TextStyle(color: Color(0xFFFFD978), fontSize: 9, fontWeight: FontWeight.w700)),
+              ]),
+            ),
+          if (isOwn && !widget.isChama && moderationState == 'UNSAFE')
+            const Padding(
+              padding: EdgeInsets.only(top: 5, bottom: 3),
+              child: PlaneText('Esta mensagem não foi entregue por motivos de segurança.',
+                style: TextStyle(color: Color(0xFFFF9DAD), fontSize: 9, fontWeight: FontWeight.w700)),
+            ),
           const SizedBox(height: 5),
           Row(mainAxisSize: MainAxisSize.min, children: [
             PlaneText(time, style: const TextStyle(color: Colors.white54, fontSize: 9)),
@@ -1682,7 +1807,7 @@ class _ChamaConversationScreenState extends State<ChamaConversationScreen> {
               },
               icon: const Icon(Icons.copy_rounded, color: Colors.white54, size: 12),
             ),
-            if (isOwn && !widget.isChama) ...[
+            if (isOwn && !widget.isChama && moderationState == 'SAFE') ...[
               const SizedBox(width: 6),
               Icon(
                 message['read_at'] == null ? Icons.done_rounded : Icons.done_all_rounded,

@@ -133,7 +133,6 @@ class PaperPlaneApi {
         'FRIENDSHIP_REQUIRED' => 'Aceitem primeiro o pedido de amizade para abrir um Chat privado.',
         'MISSION_NOT_READY' => 'Ainda falta cumprir esta missão.',
         'MISSION_ALREADY_CLAIMED' => 'Já resgataste esta recompensa.',
-        'QUIZ_DAILY_LIMIT' => 'Já concluíste muitas rondas hoje. Volta amanhã para continuar.',
         'INVALID_PILOT_HANDLE' => 'Usa 4 a 28 caracteres: letras, números, _ e um sufixo como -07.',
         'INVALID_BIRTH_YEAR' => 'Indica um ano de nascimento válido.',
         'INVALID_COUNTRY' => 'Escolhe um país válido.',
@@ -317,17 +316,6 @@ class PaperPlaneApi {
   Future<Map<String, dynamic>> claimMission(String missionKey) =>
       _request('/v1/gamification/claim', method: 'POST', body: {'missionKey': missionKey});
 
-  Future<Map<String, dynamic>> recordQuizAttempt({
-    required String category,
-    required int questionCount,
-    required int correctCount,
-  }) =>
-      _request('/v1/quiz/attempts', method: 'POST', body: {
-        'category': category,
-        'questionCount': questionCount,
-        'correctCount': correctCount,
-      });
-
   Future<Map<String, dynamic>> getChat(String conversationId) =>
       _request('/v1/chats/$conversationId');
 
@@ -376,7 +364,7 @@ class PaperPlaneApi {
   }) {
     final query = <String, String>{
       if (country != null && country.isNotEmpty) 'country': country.toUpperCase(),
-      if (language == 'pt' || language == 'en') 'language': language!,
+      if (language != null && language.isNotEmpty) 'language': language,
       if (const {'FOR_YOU', 'FOLLOWING', 'POPULAR'}.contains(feed)) 'feed': feed,
     };
     final suffix = query.isEmpty ? '' : '?${Uri(queryParameters: query).query}';
@@ -492,6 +480,54 @@ class PaperPlaneApi {
         method: 'POST',
         body: {'message': message, 'language': language, 'allowReply': allowReply},
       );
+
+  /// Batch-translate fixed interface labels without sending user content.
+  /// The Worker caches translations by source text and target language.
+  Future<List<String>> translateInterfaceTexts(
+    List<String> texts,
+    String language,
+  ) async {
+    if (texts.isEmpty) return const <String>[];
+    final uri = Uri.parse('$baseUrl/v1/site/translate');
+    final response = await _client.post(
+      uri,
+      headers: const {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({
+        // For non-manually-translated locales, PlaneText supplies the
+        // English fallback while its machine translation is loading.
+        'sourceLanguage': 'en',
+        'language': language,
+        'texts': texts.take(40).toList(),
+      }),
+    ).timeout(const Duration(seconds: 35));
+
+    Map<String, dynamic> payload;
+    try {
+      final decoded = jsonDecode(response.body);
+      payload = decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+    } catch (_) {
+      payload = <String, dynamic>{};
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final code = payload['error']?.toString() ?? 'TRANSLATION_UNAVAILABLE';
+      throw PaperPlaneApiException(
+        code,
+        payload['message']?.toString() ?? 'A tradução da interface não está disponível.',
+        statusCode: response.statusCode,
+      );
+    }
+    final values = payload['translations'];
+    if (values is! List || values.length != texts.take(40).length) {
+      throw const PaperPlaneApiException(
+        'INVALID_TRANSLATION_RESPONSE',
+        'O serviço devolveu uma tradução incompleta.',
+      );
+    }
+    return values.map((value) => value?.toString() ?? '').toList(growable: false);
+  }
 
   void close() => _client.close();
 }

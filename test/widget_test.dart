@@ -21,8 +21,9 @@ void main() {
 
 
 
-  test('the five UI languages and public visibility normalizer are complete', () {
-    expect(PaperPlaneLocale.supportedLanguages, {'pt', 'en', 'es', 'fr', 'de'});
+  test('the 100 supported languages and public visibility normalizer are complete', () {
+    expect(PaperPlaneLocale.supportedLanguages.length, 100);
+    expect(PaperPlaneLocale.supportedLanguages, containsAll({'pt', 'en', 'es', 'fr', 'de'}));
 
     const expectedWelcome = {
       'pt': 'Um pensamento. Um avião. O mundo inteiro.',

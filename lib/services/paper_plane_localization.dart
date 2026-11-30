@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 /// Locale used by the customer-facing Paper Plane application.
@@ -5,18 +7,124 @@ import 'package:flutter/material.dart';
 class PaperPlaneLocale {
   PaperPlaneLocale._();
 
-  static const supportedLanguages = <String>{'pt', 'en', 'es', 'fr', 'de'};
+  static const supportedLanguages = <String>{
+    'af', 'am', 'ar', 'ast', 'az', 'ba', 'be', 'bn', 'br', 'bs', 'bg',
+    'ca', 'ceb', 'cs', 'cy', 'da', 'de', 'el',
+    'en', 'es', 'et', 'fa', 'ff', 'fi', 'fr', 'fy', 'ga', 'gd', 'gl', 'gu',
+    'ha', 'he', 'hi', 'hr', 'ht',
+    'hu', 'hy', 'id', 'ig', 'ilo', 'is', 'it', 'ja', 'jv', 'ka', 'kk', 'km',
+    'kn', 'ko', 'lb', 'lg', 'ln', 'lo',
+    'lt', 'lv', 'mk', 'mg', 'ml', 'mn', 'mr', 'ms', 'my', 'ne', 'nl', 'no',
+    'ns', 'oc', 'or', 'pa',
+    'pl', 'ps', 'pt', 'ro', 'ru', 'sd', 'si', 'sk', 'sl', 'so', 'sq', 'sr',
+    'ss', 'su', 'sv', 'sw',
+    'ta', 'th', 'tl', 'tn', 'tr', 'uk', 'ur', 'uz', 'vi', 'wo', 'xh', 'yi',
+    'yo', 'zh', 'zu',
+  };
 
   static Locale _deviceLocale() {
     final language = WidgetsBinding.instance.platformDispatcher.locale.languageCode.toLowerCase();
-    return Locale(supportedLanguages.contains(language) ? language : 'pt');
+    return Locale(supportedLanguages.contains(language) ? language : 'en');
   }
 
   static final ValueNotifier<Locale> current = ValueNotifier<Locale>(_deviceLocale());
+  static final ValueNotifier<int> machineTranslationRevision = ValueNotifier<int>(0);
+  static Future<List<String>> Function(List<String>, String)? machineTranslationLoader;
+
+  static final Map<String, Map<String, String>> _machineTranslations =
+      <String, Map<String, String>>{};
+  static final Map<String, Set<String>> _pendingMachineTranslations =
+      <String, Set<String>>{};
+  static final Map<String, DateTime> _translationRetryAfter = <String, DateTime>{};
+  static Timer? _translationTimer;
+  static bool _translationRequestRunning = false;
+
+  static void _queueMachineTranslation(String source, String language) {
+    if (machineTranslationLoader == null || source.trim().isEmpty ||
+        source.length > 1000 || !supportedLanguages.contains(language)) return;
+    if (_machineTranslations[language]?.containsKey(source) == true) return;
+    final retryAfter = _translationRetryAfter[language];
+    if (retryAfter != null && DateTime.now().isBefore(retryAfter)) return;
+
+    _pendingMachineTranslations.putIfAbsent(language, () => <String>{}).add(source);
+    if (_translationTimer == null && !_translationRequestRunning) {
+      _translationTimer = Timer(
+        const Duration(milliseconds: 280),
+        () => unawaited(_flushMachineTranslations()),
+      );
+    }
+  }
+
+  static Future<void> _flushMachineTranslations() async {
+    _translationTimer = null;
+    if (_translationRequestRunning || _pendingMachineTranslations.isEmpty) return;
+
+    final now = DateTime.now();
+    String? language;
+    for (final code in _pendingMachineTranslations.keys) {
+      final retryAfter = _translationRetryAfter[code];
+      if (retryAfter == null || !now.isBefore(retryAfter)) {
+        language = code;
+        break;
+      }
+    }
+    if (language == null) {
+      final retryTimes = _pendingMachineTranslations.keys
+          .map((code) => _translationRetryAfter[code])
+          .whereType<DateTime>()
+          .toList();
+      if (retryTimes.isNotEmpty) {
+        final next = retryTimes.reduce((a, b) => a.isBefore(b) ? a : b);
+        final delay = next.difference(now);
+        _translationTimer = Timer(
+          delay.isNegative ? Duration.zero : delay,
+          () => unawaited(_flushMachineTranslations()),
+        );
+      }
+      return;
+    }
+
+    final pending = _pendingMachineTranslations[language]!;
+    final batch = <String>[];
+    var characters = 0;
+    for (final source in pending) {
+      if (batch.length >= 40 || characters + source.length > 12000) break;
+      batch.add(source);
+      characters += source.length;
+    }
+    if (batch.isEmpty) return;
+
+    pending.removeAll(batch);
+    if (pending.isEmpty) _pendingMachineTranslations.remove(language);
+    _translationRequestRunning = true;
+    try {
+      final loader = machineTranslationLoader;
+      if (loader == null) return;
+      final translated = await loader(batch, language);
+      final cache = _machineTranslations.putIfAbsent(language, () => <String, String>{});
+      for (var index = 0; index < batch.length; index++) {
+        final value = translated[index].trim();
+        if (value.isNotEmpty) cache[batch[index]] = value;
+      }
+      _translationRetryAfter.remove(language);
+      machineTranslationRevision.value++;
+    } catch (_) {
+      _pendingMachineTranslations.putIfAbsent(language, () => <String>{}).addAll(batch);
+      _translationRetryAfter[language] = DateTime.now().add(const Duration(seconds: 25));
+    } finally {
+      _translationRequestRunning = false;
+      if (_pendingMachineTranslations.isNotEmpty && _translationTimer == null) {
+        _translationTimer = Timer(
+          const Duration(milliseconds: 450),
+          () => unawaited(_flushMachineTranslations()),
+        );
+      }
+    }
+  }
 
   static void setLanguage(String? language) {
     final code = (language ?? '').toLowerCase().split('-').first;
-    current.value = Locale(supportedLanguages.contains(code) ? code : 'pt');
+    current.value = Locale(supportedLanguages.contains(code) ? code : 'en');
   }
 
   /// Clears the previous account's preference while a different session loads.
@@ -25,9 +133,20 @@ class PaperPlaneLocale {
   }
 
   static String translate(String source, [String? language]) {
-    final code = language ?? current.value.languageCode;
+    final requestedCode = language ?? current.value.languageCode;
+    const manuallyTranslatedLanguages = {'pt', 'en', 'es', 'fr', 'de'};
+    final isManualLanguage = manuallyTranslatedLanguages.contains(requestedCode);
+    // Dynamic values and untranslated system labels use English as a safe
+    // fallback, while fixed catalogue entries are translated on demand.
+    final code = isManualLanguage ? requestedCode : 'en';
     final values = _translations[source];
     if (values != null) {
+      if (!isManualLanguage) {
+        final machineTranslation = _machineTranslations[requestedCode]?[source];
+        if (machineTranslation != null) return machineTranslation;
+        _queueMachineTranslation(source, requestedCode);
+        return values[0];
+      }
       final index = const {'en': 0, 'es': 1, 'fr': 2, 'de': 3}[code];
       return index == null ? source : values[index];
     }
@@ -234,6 +353,74 @@ class PaperPlaneLocale {
   }
 
   static const Map<String, List<String>> _translations = {
+    'A verificar · só tu vês esta mensagem por enquanto.': [
+      'Checking · only you can see this message for now.',
+      'Comprobando · por ahora solo tú puedes ver este mensaje.',
+      'Vérification · toi seul peux voir ce message pour le moment.',
+      'Wird geprüft · vorerst kannst nur du diese Nachricht sehen.',
+    ],
+    'Esta mensagem não foi entregue por motivos de segurança.': [
+      'This message was not delivered for safety reasons.',
+      'Este mensaje no se entregó por motivos de seguridad.',
+      'Ce message n’a pas été livré pour des raisons de sécurité.',
+      'Diese Nachricht wurde aus Sicherheitsgründen nicht zugestellt.',
+    ],
+    'A resposta está retida para revisão de segurança.': [
+      'This reply is held for a safety review.',
+      'Esta respuesta está retenida para una revisión de seguridad.',
+      'Cette réponse est retenue pour un contrôle de sécurité.',
+      'Diese Antwort wird zur Sicherheitsprüfung zurückgehalten.',
+    ],
+    'A resposta foi removida pelo filtro de segurança e não está visível para outras pessoas.': [
+      'This reply was removed by the safety filter and is not visible to others.',
+      'El filtro de seguridad eliminó esta respuesta y no está visible para otras personas.',
+      'Cette réponse a été retirée par le filtre de sécurité et n’est pas visible par les autres.',
+      'Diese Antwort wurde vom Sicherheitsfilter entfernt und ist für andere nicht sichtbar.',
+    ],
+    'A tua resposta foi recebida. A verificação acontece em segundo plano; só aparece para as outras pessoas quando for aprovada.': [
+      'Your reply was received. It is being checked in the background and will appear to others once approved.',
+      'Tu respuesta fue recibida. Se está revisando en segundo plano y aparecerá para los demás cuando sea aprobada.',
+      'Ta réponse a été reçue. Elle est vérifiée en arrière-plan et ne sera visible par les autres qu’après approbation.',
+      'Deine Antwort ist eingegangen. Sie wird im Hintergrund geprüft und erscheint erst nach Freigabe für andere.',
+    ],
+    'A verificar · só tu vês esta resposta por enquanto.': [
+      'Checking · only you can see this reply for now.',
+      'Comprobando · por ahora solo tú puedes ver esta respuesta.',
+      'Vérification · toi seul peux voir cette réponse pour le moment.',
+      'Wird geprüft · vorerst kannst nur du diese Antwort sehen.',
+    ],
+    'Descobre pessoas, mensagens e perspetivas de todo o mundo.': [
+      'Discover people, messages and perspectives from around the world.',
+      'Descubre personas, mensajes y perspectivas de todo el mundo.',
+      'Découvre des personnes, des messages et des perspectives du monde entier.',
+      'Entdecke Menschen, Nachrichten und Perspektiven aus aller Welt.',
+    ],
+    'Descobre mensagens e perspetivas de todo o mundo.': [
+      'Discover messages and perspectives from around the world.',
+      'Descubre mensajes y perspectivas de todo el mundo.',
+      'Découvre des messages et des perspectives du monde entier.',
+      'Entdecke Nachrichten und Perspektiven aus aller Welt.',
+    ],
+    'A aplicação pode traduzir a interface, as mensagens e as publicações em até 100 idiomas suportados.': [
+      'The app can translate its interface, messages and posts into up to 100 supported languages.',
+      'La aplicación puede traducir la interfaz, los mensajes y las publicaciones a hasta 100 idiomas compatibles.',
+      'L’application peut traduire son interface, les messages et les publications dans jusqu’à 100 langues prises en charge.',
+      'Die App kann Benutzeroberfläche, Nachrichten und Beiträge in bis zu 100 unterstützte Sprachen übersetzen.',
+    ],
+    'Convida alguém para o Paper Plane': [
+      'Invite someone to Paper Plane',
+      'Invita a alguien a Paper Plane',
+      'Invite quelqu’un sur Paper Plane',
+      'Lade jemanden zu Paper Plane ein',
+    ],
+    'Partilha o QR ou o link. Quando a pessoa abrir o convite, o Paper Plane abre a pesquisa do teu perfil.': [
+      'Share the QR code or link. When the person opens the invite, Paper Plane opens a search for your profile.',
+      'Comparte el código QR o el enlace. Cuando la persona abra la invitación, Paper Plane abrirá la búsqueda de tu perfil.',
+      'Partage le QR code ou le lien. Lorsque la personne ouvre l’invitation, Paper Plane ouvre la recherche de ton profil.',
+      'Teile den QR-Code oder Link. Wenn die Person die Einladung öffnet, öffnet Paper Plane die Suche nach deinem Profil.',
+    ],
+    'Partilhar': ['Share', 'Compartir', 'Partager', 'Teilen'],
+    'Remover amigo': ['Remove friend', 'Eliminar amigo', 'Retirer cet ami', 'Freund entfernen'],
     'Abrir Chat': ['Open Chat', 'Abrir Chat', 'Ouvrir le Chat', 'Chat öffnen'],
     'Ver voo': ['View flight', 'Ver vuelo', 'Voir le vol', 'Flug ansehen'],
     'Início': ['Home', 'Inicio', 'Accueil', 'Startseite'],
@@ -558,7 +745,7 @@ class PaperPlaneLocale {
     'Novo pedido': ['New request', 'Nueva solicitud', 'Nouvelle demande', 'Neue Anfrage'],
     'Os teus pedidos': ['Your requests', 'Tus solicitudes', 'Tes demandes', 'Deine Anfragen'],
     'Send a message to a stranger': ['Send a message to a stranger', 'Envía un mensaje a alguien', 'Envoie un message à quelqu’un', 'Sende eine Nachricht an eine fremde Person'],
-    'Uma ideia. Um voo. Outro mundo.': ['One idea. One flight. Another world.', 'Una idea. Un vuelo. Otro mundo.', 'Une idée. Un vol. Un autre monde.', 'Eine Idee. Ein Flug. Eine andere Welt.'],
+    'Uma mensagem. Um voo. Outro mundo.': ['One idea. One flight. Another world.', 'Una idea. Un vuelo. Otro mundo.', 'Une idée. Un vol. Un autre monde.', 'Eine Idee. Ein Flug. Eine andere Welt.'],
     'Expressa-te com um símbolo': ['Express yourself with a symbol', 'Exprésate con un símbolo', 'Exprime-toi avec un symbole', 'Drücke dich mit einem Symbol aus'],
     'Adicionar ✨': ['Add ✨', 'Añadir ✨', 'Ajouter ✨', '✨ Hinzufügen'],
     'Máximo de 200 caracteres. O servidor gere a procura de destinatário, a rota e a entrega.': [
@@ -936,7 +1123,7 @@ class PaperPlaneLocale {
     'Voo concluído': ['Flight completed', 'Vuelo completado', 'Vol terminé', 'Flug abgeschlossen'],
     'Comunicar problemas e acompanhar pedidos': ['Report issues and track requests', 'Informar de problemas y seguir solicitudes', 'Signaler des problèmes et suivre les demandes', 'Probleme melden und Anfragen verfolgen'],
     'Conhece o projeto e acompanha as novidades': ['Learn about the project and follow updates', 'Conoce el proyecto y sigue las novedades', 'Découvre le projet et ses nouveautés', 'Lerne das Projekt kennen und verfolge Neuigkeiten'],
-    'A ideia e os princípios do aplicativo': ['The idea and principles behind the app', 'La idea y los principios de la aplicación', 'L’idée et les principes de l’application', 'Die Idee und die Grundsätze der App'],
+    'O conceito e os princípios do aplicativo': ['The idea and principles behind the app', 'La idea y los principios de la aplicación', 'L’idée et les principes de l’application', 'Die Idee und die Grundsätze der App'],
     'Notas de versão e melhorias': ['Release notes and improvements', 'Notas de versión y mejoras', 'Notes de version et améliorations', 'Versionshinweise und Verbesserungen'],
     'Como os teus dados são tratados': ['How your data is handled', 'Cómo se tratan tus datos', 'Comment tes données sont traitées', 'Wie deine Daten verarbeitet werden'],
     'Regras de utilização': ['Usage rules', 'Reglas de uso', 'Règles d’utilisation', 'Nutzungsbedingungen'],
@@ -1363,13 +1550,12 @@ class PaperPlaneLocale {
     "Explorar": ["Explore","Explorar","Explorer","Entdecken"],
     "Mais": ["More","Más","Plus","Mehr"],
     "Enviar mensagem": ["Send a Message","Enviar un mensaje","Envoyer un message","Nachricht senden"],
-    "Descobre pessoas, ideias e culturas em todo o mundo.": ["Discover people, ideas and cultures around the world.","Descubre personas, ideas y culturas de todo el mundo.","Découvre des personnes, des idées et des cultures du monde entier.","Entdecke Menschen, Ideen und Kulturen auf der ganzen Welt."],
+    "Descobre pessoas, mensagens e culturas em todo o mundo.": ["Discover people, ideas and cultures around the world.","Descubre personas, ideas y culturas de todo el mundo.","Découvre des personnes, des idées et des cultures du monde entier.","Entdecke Menschen, Ideen und Kulturen auf der ganzen Welt."],
     "O teu mundo, a uma mensagem de distância.": ["Your world, one message away.","Tu mundo, a un mensaje de distancia.","Ton monde, à un message de distance.","Deine Welt ist nur eine Nachricht entfernt."],
     "VOOS ACTIVOS": ["ACTIVE FLIGHTS","VUELOS ACTIVOS","VOLS ACTIFS","AKTIVE FLÜGE"],
     "Ligações sem fronteiras": ["Connections without borders","Conexiones sin fronteras","Des liens sans frontières","Verbindungen ohne Grenzen"],
     "Um avião pode aproximar pessoas de qualquer parte do mundo.": ["One paper plane can bring people together from anywhere in the world.","Un avión de papel puede acercar a personas de cualquier parte del mundo.","Un avion en papier peut rapprocher des personnes du monde entier.","Ein Papierflieger kann Menschen aus allen Teilen der Welt näherbringen."],
     "Mensagens públicas": ["Public messages","Mensajes públicos","Messages publics","Öffentliche Nachrichten"],
-    "Quiz do mundo": ["Quiz World","Quiz del mundo","Quiz du monde","Welt-Quiz"],
     "Joga e ganha XP": ["Play and earn XP","Juega y gana XP","Joue et gagne des XP","Spiele und verdiene XP"],
     "Voos": ["Flights","Vuelos","Vols","Flüge"],
     "Recebidas": ["Received","Recibidos","Reçus","Empfangen"],
@@ -1407,10 +1593,10 @@ class PaperPlaneLocale {
     "PAPER PLANE": ["PAPER PLANE","PAPER PLANE","PAPER PLANE","PAPER PLANE"],
     "ESCREVE A TUA MENSAGEM": ["WRITE YOUR MESSAGE","ESCRIBE TU MENSAJE","ÉCRIS TON MESSAGE","SCHREIBE DEINE NACHRICHT"],
     "Escreve uma mensagem e deixa-a voar pelo mundo.": ["Write a message and let it fly around the world.","Escribe un mensaje y déjalo volar por el mundo.","Écris un message et laisse-le parcourir le monde.","Schreibe eine Nachricht und lass sie um die Welt fliegen."],
-    "Descobre mensagens, ideias e culturas de todo o mundo.": ["Discover messages, ideas and cultures from around the world.","Descubre mensajes, ideas y culturas de todo el mundo.","Découvre des messages, des idées et des cultures du monde entier.","Entdecke Nachrichten, Ideen und Kulturen aus aller Welt."],
+    "Descobre mensagens e culturas de todo o mundo.": ["Discover messages, ideas and cultures from around the world.","Descubre mensajes, ideas y culturas de todo el mundo.","Découvre des messages, des idées et des cultures du monde entier.","Entdecke Nachrichten, Ideen und Kulturen aus aller Welt."],
     "SEND  ·  CONNECT  ·  DISCOVER": ["SEND  ·  CONNECT  ·  DISCOVER","ENVÍA  ·  CONECTA  ·  DESCUBRE","ENVOIE  ·  CONNECTE  ·  DÉCOUVRE","SENDEN  ·  VERBINDEN  ·  ENTDECKEN"],
     "O mundo\nà distância\nde um avião.": ["The world\nwithin one paper plane.","El mundo\na bordo de un avión de papel.","Le monde\nà portée d’un avion en papier.","Die Welt\nin Reichweite eines Papierfliegers."],
-    "Partilha uma ideia e descobre pessoas em todo o mundo.": ["Share an idea and discover people around the world.","Comparte una idea y descubre personas de todo el mundo.","Partage une idée et découvre des personnes partout dans le monde.","Teile eine Idee und entdecke Menschen auf der ganzen Welt."],
+    "Partilha uma mensagem e conhece pessoas em todo o mundo.": ["Share an idea and discover people around the world.","Comparte una idea y descubre personas de todo el mundo.","Partage une idée et découvre des personnes partout dans le monde.","Teile eine Idee und entdecke Menschen auf der ganzen Welt."],
     "Enviar avião": ["Send a plane","Enviar un avión","Envoyer un avion","Papierflieger senden"],
     "Ver rotas": ["View routes","Ver rutas","Voir les itinéraires","Routen ansehen"],
     "Piloto": ["Pilot", "Piloto", "Pilote", "Pilot"],
@@ -1541,40 +1727,47 @@ class PlaneText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final language = Localizations.localeOf(context).languageCode;
-    if (textSpan != null) {
-      return Text.rich(
-        _translateSpan(textSpan!, language),
-        style: style,
-        strutStyle: strutStyle,
-        textAlign: textAlign,
-        textDirection: textDirection,
-        locale: locale,
-        softWrap: softWrap,
-        overflow: overflow,
-        textScaler: textScaler,
-        maxLines: maxLines,
-        semanticsLabel: semanticsLabel,
-        textWidthBasis: textWidthBasis,
-        textHeightBehavior: textHeightBehavior,
-        selectionColor: selectionColor,
-      );
-    }
-    return Text(
-      PaperPlaneLocale.translate(data ?? '', language),
-      style: style,
-      strutStyle: strutStyle,
-      textAlign: textAlign,
-      textDirection: textDirection,
-      locale: locale,
-      softWrap: softWrap,
-      overflow: overflow,
-      textScaler: textScaler,
-      maxLines: maxLines,
-      semanticsLabel: semanticsLabel,
-      textWidthBasis: textWidthBasis,
-      textHeightBehavior: textHeightBehavior,
-      selectionColor: selectionColor,
+    return ValueListenableBuilder<int>(
+      valueListenable: PaperPlaneLocale.machineTranslationRevision,
+      builder: (context, revision, _) {
+        final language = Localizations.localeOf(context).languageCode;
+        if (textSpan != null) {
+          return Text.rich(
+            _translateSpan(textSpan!, language),
+            key: ValueKey<int>(revision),
+            style: style,
+            strutStyle: strutStyle,
+            textAlign: textAlign,
+            textDirection: textDirection,
+            locale: locale,
+            softWrap: softWrap,
+            overflow: overflow,
+            textScaler: textScaler,
+            maxLines: maxLines,
+            semanticsLabel: semanticsLabel,
+            textWidthBasis: textWidthBasis,
+            textHeightBehavior: textHeightBehavior,
+            selectionColor: selectionColor,
+          );
+        }
+        return Text(
+          PaperPlaneLocale.translate(data ?? '', language),
+          key: ValueKey<int>(revision),
+          style: style,
+          strutStyle: strutStyle,
+          textAlign: textAlign,
+          textDirection: textDirection,
+          locale: locale,
+          softWrap: softWrap,
+          overflow: overflow,
+          textScaler: textScaler,
+          maxLines: maxLines,
+          semanticsLabel: semanticsLabel,
+          textWidthBasis: textWidthBasis,
+          textHeightBehavior: textHeightBehavior,
+          selectionColor: selectionColor,
+        );
+      },
     );
   }
 }

@@ -242,6 +242,18 @@ chat_message_columns = {
 }
 assert "message_language_tag" in chat_message_columns, "Missing full source-language tag on chat messages"
 
+assert {"moderation_state", "moderation_categories", "read_at"}.issubset(chat_message_columns), (
+    "Chat messages must support retryable moderation, moderation metadata and read receipts"
+)
+chat_moderation_sql = next(
+    row[0] for row in DB.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'chat_messages'"
+    ).fetchall()
+)
+assert "'PENDING'" in chat_moderation_sql and "'UNSAFE'" in chat_moderation_sql, (
+    "Chat moderation state must allow asynchronous pending and unsafe outcomes"
+)
+
 DB.execute(
     "UPDATE users SET declared_age_band = 'UNDER_18', profile_completed = 1 WHERE uid IN ('pilot-a','pilot-b')"
 )
@@ -304,17 +316,13 @@ assert DB.execute(
     "SELECT COUNT(*) FROM conversations WHERE user_a = 'pilot-a' AND user_b = 'pilot-b'"
 ).fetchone()[0] == 2, "A pair must be able to have independent Chat and Chama conversations"
 
-# Persistent quiz history and one-time XP mission claims.
+# Quiz has been retired. Its previous XP is preserved in the regular reward ledger.
 assert DB.execute(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'quiz_attempts'"
-).fetchone() is not None, "Missing quiz attempt history"
+).fetchone() is None, "Quiz table should be removed after migration"
 assert DB.execute(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'pilot_reward_claims'"
 ).fetchone() is not None, "Missing mission reward ledger"
-DB.execute(
-    """INSERT INTO quiz_attempts(id, uid, category, question_count, correct_count, xp_awarded)
-       VALUES ('quiz-1', 'pilot-a', 'Geografia', 10, 8, 26)"""
-)
 DB.execute(
     """INSERT INTO pilot_reward_claims(uid, mission_key, xp)
        VALUES ('pilot-a', 'send_five', 60)"""
@@ -348,7 +356,19 @@ DB.execute(
 assert DB.execute("SELECT ended_at FROM conversations WHERE id = 'chama-1'").fetchone()[0] == "2026-11-09T12:05:00.000Z"
 
 
-# Release-hardening tables: Admin notification history and privacy deletion tombstones.
+# Release-hardening tables: Admin history, privacy tombstones and cached site translations.
+site_translation_tables = {
+    row[0] for row in DB.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table'"
+    ).fetchall()
+}
+assert {"website_translation_cache", "website_translation_rate_limits"}.issubset(site_translation_tables), (
+    "Missing public-site translation cache or request-rate table"
+)
+assert DB.execute("PRAGMA foreign_key_check").fetchall() == [], (
+    "A migration left one or more broken foreign-key references"
+)
+
 assert DB.execute(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'admin_notifications'"
 ).fetchone() is not None, "Missing admin_notifications history table"
