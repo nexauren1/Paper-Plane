@@ -371,6 +371,12 @@ class PaperPlaneLocale {
       'Cette réponse est retenue pour un contrôle de sécurité.',
       'Diese Antwort wird zur Sicherheitsprüfung zurückgehalten.',
     ],
+    'A resposta foi removida pelo filtro de segurança e não está visível para outras pessoas.': [
+      'This reply was removed by the safety filter and is not visible to others.',
+      'El filtro de seguridad eliminó esta respuesta y no está visible para otras personas.',
+      'Cette réponse a été retirée par le filtre de sécurité et n’est pas visible par les autres.',
+      'Diese Antwort wurde vom Sicherheitsfilter entfernt und ist für andere nicht sichtbar.',
+    ],
     'A tua resposta foi recebida. A verificação acontece em segundo plano; só aparece para as outras pessoas quando for aprovada.': [
       'Your reply was received. It is being checked in the background and will appear to others once approved.',
       'Tu respuesta fue recibida. Se está revisando en segundo plano y aparecerá para los demás cuando sea aprobada.',
