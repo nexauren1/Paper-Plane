@@ -124,7 +124,7 @@ class PaperPlaneLocale {
 
   static void setLanguage(String? language) {
     final code = (language ?? '').toLowerCase().split('-').first;
-    current.value = Locale(supportedLanguages.contains(code) ? code : 'pt');
+    current.value = Locale(supportedLanguages.contains(code) ? code : 'en');
   }
 
   /// Clears the previous account's preference while a different session loads.
