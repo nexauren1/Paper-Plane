@@ -1708,6 +1708,7 @@ class _ChamaConversationScreenState extends State<ChamaConversationScreen> {
   Widget _messageBubble(Map<String, dynamic> message) {
     final isOwn = message['sender_uid']?.toString() == FirebaseAuth.instance.currentUser?.uid;
     final isOpeningPlane = message['id']?.toString().startsWith('plane:') == true;
+    final moderationState = message['moderation_state']?.toString() ?? 'SAFE';
     final original = message['message_text']?.toString() ?? '';
     final content = _translatedMessages[message['id']?.toString()] ?? original;
     final date = DateTime.tryParse(message['created_at']?.toString() ?? '');
@@ -1760,6 +1761,22 @@ class _ChamaConversationScreenState extends State<ChamaConversationScreen> {
             child: PlaneText(content, style: const TextStyle(fontSize: 14, height: 1.42)),
           ),
           ChatLinkPreview(key: ValueKey(message['id']?.toString() ?? content), message: content),
+          if (isOwn && !widget.isChama && moderationState == 'PENDING')
+            const Padding(
+              padding: EdgeInsets.only(top: 5, bottom: 3),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                SizedBox(width: 11, height: 11, child: CircularProgressIndicator(strokeWidth: 1.7, color: Color(0xFFFFD978))),
+                SizedBox(width: 6),
+                PlaneText('A verificar · só tu vês esta mensagem por enquanto.',
+                  style: TextStyle(color: Color(0xFFFFD978), fontSize: 9, fontWeight: FontWeight.w700)),
+              ]),
+            ),
+          if (isOwn && !widget.isChama && moderationState == 'UNSAFE')
+            const Padding(
+              padding: EdgeInsets.only(top: 5, bottom: 3),
+              child: PlaneText('Esta mensagem não foi entregue por motivos de segurança.',
+                style: TextStyle(color: Color(0xFFFF9DAD), fontSize: 9, fontWeight: FontWeight.w700)),
+            ),
           const SizedBox(height: 5),
           Row(mainAxisSize: MainAxisSize.min, children: [
             PlaneText(time, style: const TextStyle(color: Colors.white54, fontSize: 9)),
@@ -1777,7 +1794,7 @@ class _ChamaConversationScreenState extends State<ChamaConversationScreen> {
               },
               icon: const Icon(Icons.copy_rounded, color: Colors.white54, size: 12),
             ),
-            if (isOwn && !widget.isChama) ...[
+            if (isOwn && !widget.isChama && moderationState == 'SAFE') ...[
               const SizedBox(width: 6),
               Icon(
                 message['read_at'] == null ? Icons.done_rounded : Icons.done_all_rounded,
