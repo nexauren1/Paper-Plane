@@ -14,6 +14,7 @@ import 'services/paper_plane_auth.dart';
 import 'services/paper_plane_notifications.dart';
 import 'services/paper_plane_analytics.dart';
 import 'services/paper_plane_localization.dart';
+import 'services/paper_plane_deep_links.dart';
 import 'screens/account_screen.dart';
 import 'screens/pilot_profile_setup_screen.dart';
 import 'screens/first_flight_workshop_screen.dart';
@@ -57,6 +58,7 @@ class _PaperPlaneAppState extends State<PaperPlaneApp> {
   }
 
   Future<void> _initializePlatformServices() async {
+    unawaited(PaperPlaneDeepLinks.instance.initialize());
     try {
       await FirebaseRuntime.initialize().timeout(const Duration(seconds: 15));
     } catch (error) {
@@ -784,7 +786,6 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   bool _sessionTransitioning = false;
   Timer? _presenceTimer;
 
-
   @override
   void initState() {
     super.initState();
@@ -807,6 +808,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     PaperPlaneNotifications.onOpenSentPlane = _openSentPlaneFromNotification;
     PaperPlaneNotifications.onOpenChat = _openChatFromNotification;
     PaperPlaneNotifications.onOpenOpenSky = _openOpenSkyAfterPublish;
+    PaperPlaneDeepLinks.pendingFriendHandle.addListener(_consumePendingFriendInvite);
     unawaited(PaperPlaneNotifications.registerDeviceIfAuthorized());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -825,6 +827,24 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       if (firstFlightId != null && firstFlightId.isNotEmpty) {
         ppPush(context, FlightScreen(airplaneId: firstFlightId));
       }
+      _consumePendingFriendInvite();
+    });
+  }
+
+  void _consumePendingFriendInvite() {
+    final handle = PaperPlaneDeepLinks.pendingFriendHandle.value;
+    if (!mounted || handle == null || handle.isEmpty) return;
+    PaperPlaneDeepLinks.pendingFriendHandle.value = null;
+    _selectTab(3);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ppPush(
+        context,
+        ChatHubScreen(
+          onExplore: () => _selectTab(1),
+          initialHandle: handle,
+        ),
+      );
     });
   }
 
@@ -988,6 +1008,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     PaperPlaneNotifications.onOpenSentPlane = null;
     PaperPlaneNotifications.onOpenChat = null;
     PaperPlaneNotifications.onOpenOpenSky = null;
+    PaperPlaneDeepLinks.pendingFriendHandle.removeListener(_consumePendingFriendInvite);
     super.dispose();
   }
 
