@@ -1448,6 +1448,73 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   const method = request.method.toUpperCase();
   const path = url.pathname.replace(/\/+$/, "") || "/";
 
+  if (method === "POST" && path === "/v1/site/translate") {
+    const origin = request.headers.get("Origin");
+    if (origin && origin !== url.origin) return json({ error: "ORIGIN_NOT_ALLOWED" }, 403);
+    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+    if (!body) return json({ error: "INVALID_JSON" }, 400);
+    const source = normalizeLanguage(body.sourceLanguage) ?? "pt";
+    const target = normalizeLanguage(body.language);
+    if (!target) return json({ error: "INVALID_LANGUAGE" }, 400);
+    if (!Array.isArray(body.texts)) return json({ error: "INVALID_TEXTS" }, 400);
+    const texts = body.texts.slice(0, 60).map((value) => text(value, 1000));
+    const totalCharacters = texts.reduce((sum, value) => sum + value.length, 0);
+    if (texts.length === 0 || totalCharacters > 14000) {
+      return json({ error: "TRANSLATION_BATCH_TOO_LARGE" }, 413);
+    }
+
+    const rawIp = request.headers.get("CF-Connecting-IP") ??
+      request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ?? "unknown";
+    const ipHash = await sha256(rawIp);
+    const minuteBucket = Math.floor(Date.now() / 60000);
+    const usage = await env.DB.prepare(
+      "INSERT INTO website_translation_rate_limits(ip_hash, minute_bucket, request_count) " +
+      "VALUES (?, ?, 1) ON CONFLICT(ip_hash, minute_bucket) " +
+      "DO UPDATE SET request_count = request_count + 1 RETURNING request_count",
+    ).bind(ipHash, minuteBucket).first<{ request_count: number }>();
+    if (Number(usage?.request_count ?? 0) > 8) {
+      return json({ error: "TRANSLATION_RATE_LIMIT" }, 429);
+    }
+    await env.DB.prepare(
+      "DELETE FROM website_translation_rate_limits WHERE minute_bucket < ?",
+    ).bind(minuteBucket - 120).run();
+
+    const translations: string[] = [];
+    for (let start = 0; start < texts.length; start += 4) {
+      const group = texts.slice(start, start + 4);
+      const translated = await Promise.all(group.map(async (sourceText) => {
+        if (!sourceText || source === target) return sourceText;
+        const key = await sha256(source + "\u0000" + target + "\u0000" + sourceText);
+        const cached = await env.DB.prepare(
+          "SELECT translated_text FROM website_translation_cache WHERE translation_key = ?",
+        ).bind(key).first<{ translated_text: string }>();
+        if (cached?.translated_text) return cached.translated_text;
+        try {
+          const result = await env.AI.run(TRANSLATION_MODEL, {
+            text: sourceText,
+            source_lang: M2M100_LANGUAGES[source],
+            target_lang: M2M100_LANGUAGES[target],
+          });
+          const value = text(modelText(result), 1200);
+          if (!value) return sourceText;
+          await env.DB.prepare(
+            "INSERT OR REPLACE INTO website_translation_cache(translation_key, target_language, translated_text) VALUES (?, ?, ?)",
+          ).bind(key, target, value).run();
+          return value;
+        } catch {
+          return sourceText;
+        }
+      }));
+      translations.push(...translated);
+    }
+    return json({
+      translations,
+      language: target,
+      sourceLanguage: source,
+      count: translations.length,
+    });
+  }
+
   if (method === "GET" && path === "/v1/age-verification/return") {
     return new Response(
       `<!doctype html><html lang="pt"><meta name="viewport" content="width=device-width,initial-scale=1">
