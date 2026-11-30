@@ -17,7 +17,7 @@ Paper Plane sends message text to Cloudflare Workers AI for translation:
 - an incoming airplane is translated into the recipient's saved preferred language when the recipient opens the letter;
 - a private Chat or Chama message is translated when the recipient taps Translate.
 
-The Worker uses Cloudflare Workers AI model `@cf/meta/llama-guard-3-8b` as a first-pass safety classifier for airplanes and public replies. Content flagged as unsafe is kept out of public view and placed in the Admin human-review queue where applicable. Private Chat messages that are not classified SAFE are rejected before storage. If the model is unavailable or produces an invalid result, new submissions fail closed. This classifier can make mistakes and does not replace trained human moderation or a staffed escalation process.
+The Worker uses Cloudflare Workers AI model `@cf/meta/llama-guard-3-8b` as a first-pass safety classifier for airplanes, public replies and private Chat. Messages are persisted immediately with a pending moderation state and acknowledged to the sender; pending content is visible only to that sender. It is not shown in public feeds or delivered to other users until approved. If the model is unavailable or produces an invalid result, content remains pending and is retried by background processing. Unsafe or uncertain public content stays hidden for review/removal. This classifier can make mistakes and does not replace trained human moderation or a staffed escalation process.
 
 The translation model is Meta M2M100 1.2B (`@cf/meta/m2m100-1.2b`) running through Cloudflare Workers AI. Message text is sent to Cloudflare for inference when an airplane is opened or a chat translation is requested. The original message remains unchanged; translated text is cached in Cloudflare D1 for reuse. A recipient can view the original message. The translation model is not used to write messages for users, impersonate pilots, or moderate messages.
 
@@ -28,10 +28,10 @@ The currently selected Cloudflare AI models list zero-data-retention availabilit
 - Firebase UID: internal account identifier; never displayed as the pilot's public name.
 - Pilot code and fictional pilot name.
 - Self-declared date of birth is used transiently by the Worker; D1 retains only the birth year, derived age group, and declaration timestamp, not the full date.
-- Preferred language and optional country code. Country display is opt-in; no precise GPS location is collected by this schema.
+- Preferred language (including machine translation across supported M2M100 languages) and optional country code. Country display is opt-in; no precise GPS location is collected by this schema.
 - Original letter/chat body, source-language tag where applicable, delivery state, timestamps, and cached translations.
 - FCM device token, only after a pilot opts into notifications.
-- Reports, blocks, public likes, and public replies.
+- Reports, blocks, public likes, public replies and moderation states.
 
 Push notifications use generic text and do not include the letter body.
 
