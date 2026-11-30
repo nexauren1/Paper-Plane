@@ -92,6 +92,7 @@ void main() {
       'Partilhar',
       'Remover amigo',
       'A verificar · só tu vês esta resposta por enquanto.',
+      'A resposta foi removida pelo filtro de segurança e não está visível para outras pessoas.',
       'Escreve uma mensagem e deixa-a voar pelo mundo.',
       'Ligações sem fronteiras',
       'Um avião pode aproximar pessoas de qualquer parte do mundo.',
