@@ -52,7 +52,8 @@ jobs:
                   raise SystemExit("Invalid Android manifest.")
               content = content[:marker + 1] + "\n" + permission + content[marker + 1:]
 
-          invite_filter = """    <intent-filter android:autoVerify="true">
+          invite_filter = """    <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+              <intent-filter android:autoVerify="true">
                   <action android:name="android.intent.action.VIEW" />
                   <category android:name="android.intent.category.DEFAULT" />
                   <category android:name="android.intent.category.BROWSABLE" />
