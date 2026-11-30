@@ -938,16 +938,16 @@ class _ChatHubScreenState extends State<ChatHubScreen> {
   }
 
   Widget _invitePanel() => InkWell(
-    onTap: _copyInvite,
+    onTap: _showInvite,
     borderRadius: BorderRadius.circular(18),
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 15),
       decoration: BoxDecoration(color: const Color(0xFF09172C), borderRadius: BorderRadius.circular(18),
         border: Border.all(color: _chatGold.withOpacity(0.48))),
       child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        const Icon(Icons.link_rounded, color: _chatGoldBright, size: 19),
+        const Icon(Icons.qr_code_rounded, color: _chatGoldBright, size: 19),
         const SizedBox(width: 9),
-        PlaneText('Copiar o meu link de convite',
+        PlaneText('Mostrar o meu QR de convite',
           style: const TextStyle(color: _chatGoldBright, fontWeight: FontWeight.w900, fontSize: 12)),
       ]),
     ),
