@@ -1407,50 +1407,72 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       return json({ error: "TRANSLATION_BATCH_TOO_LARGE" }, 413);
     }
 
-    const rawIp = request.headers.get("CF-Connecting-IP") ??
-      request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ?? "unknown";
-    const ipHash = await sha256(rawIp);
-    const minuteBucket = Math.floor(Date.now() / 60000);
-    const usage = await env.DB.prepare(
-      "INSERT INTO website_translation_rate_limits(ip_hash, minute_bucket, request_count) " +
-      "VALUES (?, ?, 1) ON CONFLICT(ip_hash, minute_bucket) " +
-      "DO UPDATE SET request_count = request_count + 1 RETURNING request_count",
-    ).bind(ipHash, minuteBucket).first<{ request_count: number }>();
-    if (Number(usage?.request_count ?? 0) > 8) {
-      return json({ error: "TRANSLATION_RATE_LIMIT" }, 429);
+    const translations = new Array<string>(texts.length);
+    const missing: Array<{ index: number; sourceText: string; key: string }> = [];
+    for (let index = 0; index < texts.length; index++) {
+      const sourceText = texts[index];
+      if (!sourceText || source === target) {
+        translations[index] = sourceText;
+        continue;
+      }
+      const key = await sha256(source + "\u0000" + target + "\u0000" + sourceText);
+      const cached = await env.DB.prepare(
+        "SELECT translated_text FROM website_translation_cache WHERE translation_key = ?",
+      ).bind(key).first<{ translated_text: string }>();
+      if (cached?.translated_text) {
+        translations[index] = cached.translated_text;
+      } else {
+        missing.push({ index, sourceText, key });
+      }
     }
-    await env.DB.prepare(
-      "DELETE FROM website_translation_rate_limits WHERE minute_bucket < ?",
-    ).bind(minuteBucket - 120).run();
 
-    const translations: string[] = [];
-    for (let start = 0; start < texts.length; start += 4) {
-      const group = texts.slice(start, start + 4);
-      const translated = await Promise.all(group.map(async (sourceText) => {
-        if (!sourceText || source === target) return sourceText;
-        const key = await sha256(source + "\u0000" + target + "\u0000" + sourceText);
-        const cached = await env.DB.prepare(
-          "SELECT translated_text FROM website_translation_cache WHERE translation_key = ?",
-        ).bind(key).first<{ translated_text: string }>();
-        if (cached?.translated_text) return cached.translated_text;
-        try {
-          const result = await env.AI.run(TRANSLATION_MODEL, {
-            text: sourceText,
-            source_lang: M2M100_LANGUAGES[source],
-            target_lang: M2M100_LANGUAGES[target],
-          });
-          const value = text(modelText(result), 1200);
-          if (!value) return sourceText;
-          await env.DB.prepare(
-            "INSERT OR REPLACE INTO website_translation_cache(translation_key, target_language, translated_text) VALUES (?, ?, ?)",
-          ).bind(key, target, value).run();
-          return value;
-        } catch {
-          return sourceText;
-        }
-      }));
-      translations.push(...translated);
+    // Only cache misses consume the per-IP allowance. A page or app screen can
+    // freely reuse cached labels without exhausting the translation budget.
+    if (missing.length > 0) {
+      const rawIp = request.headers.get("CF-Connecting-IP") ??
+        request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ?? "unknown";
+      const ipHash = await sha256(rawIp);
+      const minuteBucket = Math.floor(Date.now() / 60000);
+      const usage = await env.DB.prepare(
+        "INSERT INTO website_translation_rate_limits(ip_hash, minute_bucket, request_count) " +
+        "VALUES (?, ?, ?) ON CONFLICT(ip_hash, minute_bucket) " +
+        "DO UPDATE SET request_count = request_count + excluded.request_count " +
+        "WHERE request_count + excluded.request_count <= 120 RETURNING request_count",
+      ).bind(ipHash, minuteBucket, missing.length).first<{ request_count: number }>();
+      if (!usage) {
+        return json({
+          error: "TRANSLATION_RATE_LIMIT",
+          message: "The temporary translation allowance has been reached. Please retry shortly.",
+        }, 429);
+      }
+      await env.DB.prepare(
+        "DELETE FROM website_translation_rate_limits WHERE minute_bucket < ?",
+      ).bind(minuteBucket - 120).run();
+
+      for (let start = 0; start < missing.length; start += 4) {
+        const group = missing.slice(start, start + 4);
+        const translated = await Promise.all(group.map(async (item) => {
+          try {
+            const result = await env.AI.run(TRANSLATION_MODEL, {
+              text: item.sourceText,
+              source_lang: M2M100_LANGUAGES[source],
+              target_lang: M2M100_LANGUAGES[target],
+            });
+            const value = text(modelText(result), 1200) || item.sourceText;
+            if (value !== item.sourceText) {
+              await env.DB.prepare(
+                "INSERT OR REPLACE INTO website_translation_cache(translation_key, target_language, translated_text) VALUES (?, ?, ?)",
+              ).bind(item.key, target, value).run();
+            }
+            return { index: item.index, value };
+          } catch {
+            return { index: item.index, value: item.sourceText };
+          }
+        }));
+        for (const item of translated) translations[item.index] = item.value;
+      }
     }
+
     return json({
       translations,
       language: target,
