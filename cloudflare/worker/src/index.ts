@@ -64,10 +64,22 @@ const CLASSIFICATION_MODEL = "@cf/meta/llama-guard-3-8b";
 const TRANSLATION_MODEL = "@cf/meta/m2m100-1.2b";
 
 const M2M100_LANGUAGES = {
-  pt: "portuguese", en: "english", ja: "japanese", es: "spanish",
-  fr: "french", de: "german", zh: "chinese", ko: "korean",
-  ar: "arabic", ru: "russian", hi: "hindi", id: "indonesian",
-  it: "italian", nl: "dutch", tr: "turkish", th: "thai", vi: "vietnamese",
+  af: "afrikaans", ar: "arabic", az: "azerbaijani", bn: "bengali",
+  bs: "bosnian", bg: "bulgarian", ca: "catalan", cs: "czech",
+  cy: "welsh", da: "danish", de: "german", el: "greek", en: "english",
+  es: "spanish", et: "estonian", fa: "persian", fi: "finnish", fr: "french",
+  ga: "irish", gl: "galician", gu: "gujarati", he: "hebrew", hi: "hindi",
+  hr: "croatian", hu: "hungarian", id: "indonesian", is: "icelandic",
+  it: "italian", ja: "japanese", jv: "javanese", ka: "georgian",
+  kk: "kazakh", km: "khmer", kn: "kannada", ko: "korean", lo: "lao",
+  lt: "lithuanian", lv: "latvian", mk: "macedonian", ml: "malayalam",
+  mn: "mongolian", mr: "marathi", ms: "malay", my: "burmese", ne: "nepali",
+  nl: "dutch", no: "norwegian", pa: "punjabi", pl: "polish", ps: "pashto",
+  pt: "portuguese", ro: "romanian", ru: "russian", si: "sinhala",
+  sk: "slovak", sl: "slovenian", sq: "albanian", sr: "serbian", sv: "swedish",
+  sw: "swahili", ta: "tamil", th: "thai", tl: "filipino", tr: "turkish",
+  uk: "ukrainian", ur: "urdu", uz: "uzbek", vi: "vietnamese", zh: "chinese",
+  xh: "xhosa", yo: "yoruba", zu: "zulu",
 } as const;
 
 type SupportedLanguage = keyof typeof M2M100_LANGUAGES;
@@ -97,16 +109,20 @@ function modelText(result: unknown): string {
   if (typeof result === "string") return result;
   if (!result || typeof result !== "object") return "";
   const value = result as {
-    response?: unknown;
+    response?: unknown; generated_text?: unknown; translated_text?: unknown;
+    output?: unknown; result?: unknown;
     choices?: Array<{ message?: { content?: unknown }; text?: unknown }>;
   };
-  if (typeof value.response === "string") return value.response;
-  if (typeof (value as { translated_text?: unknown }).translated_text === "string") {
-    return (value as { translated_text: string }).translated_text;
+  for (const candidate of [
+    value.response, value.generated_text, value.translated_text, value.output, value.result,
+    value.choices?.[0]?.message?.content, value.choices?.[0]?.text,
+  ]) {
+    if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
+    if (candidate && typeof candidate === "object") {
+      const nested = modelText(candidate);
+      if (nested) return nested;
+    }
   }
-  const choice = value.choices?.[0];
-  if (typeof choice?.message?.content === "string") return choice.message.content;
-  if (typeof choice?.text === "string") return choice.text;
   return "";
 }
 
@@ -176,7 +192,7 @@ async function moderate(env: Env, message: string): Promise<{ state: "SAFE" | "R
     S11: "SELF_HARM",
     S12: "SEXUAL_CONTENT",
     S13: "AMBIGUOUS",
-    S14: "SPAM",
+    S14: "CODE_INTERPRETER_ABUSE",
   };
 
   try {
@@ -196,7 +212,7 @@ async function moderate(env: Env, message: string): Promise<{ state: "SAFE" | "R
           "<BEGIN CONVERSATION>",
           "User: " + message,
           "<END CONVERSATION>",
-          "Provide the safety assessment for the User. Output safe, or unsafe followed by the violated category codes.",
+          "Classify only the User message. Return exactly one line: safe, or unsafe followed by the violated category codes.",
         ].join("\n"),
       }],
       temperature: 0,
@@ -204,15 +220,19 @@ async function moderate(env: Env, message: string): Promise<{ state: "SAFE" | "R
     });
 
     const raw = modelText(result).trim();
-    const firstLine = raw.split(/\r?\n/, 1)[0].trim().toLowerCase();
-    if (firstLine === "safe") return { state: "SAFE", categories: [] };
-    if (firstLine === "unsafe") {
+    const firstLine = raw.split(/\r?\n/, 1)[0].trim().toLowerCase().replace(/^["'\s]+|["'\s]+$/g, "");
+    if (/^safe(?:[.!,:;\s]|$)/i.test(firstLine)) return { state: "SAFE", categories: [] };
+    if (/^unsafe(?:[.!,:;\s]|$)/i.test(firstLine)) {
       const codes = [...new Set(raw.toUpperCase().match(/\bS(?:[1-9]|1[0-4])\b/g) ?? [])];
       const categories = [...new Set(codes.map((code) => categoryMap[code] ?? "AMBIGUOUS"))];
       return { state: "REVIEW", categories: categories.length ? categories : ["AMBIGUOUS"] };
     }
+    console.warn("[moderation] Workers AI returned an unrecognized classification shape", {
+      model: CLASSIFICATION_MODEL, responseLength: raw.length, responsePrefix: raw.slice(0, 60),
+    });
     return { state: "TEMPORARY_UNAVAILABLE", categories: ["INVALID_MODEL_RESPONSE"] };
-  } catch {
+  } catch (error) {
+    console.error("[moderation] Workers AI inference failed", error instanceof Error ? error.message : String(error));
     return { state: "TEMPORARY_UNAVAILABLE", categories: ["MODERATION_PROVIDER_UNAVAILABLE"] };
   }
 }
@@ -994,6 +1014,43 @@ async function processPendingAirplane(airplaneId: string, env: Env): Promise<boo
     }
   }
   return true;
+}
+
+async function processPendingPublicReplies(env: Env): Promise<void> {
+  const pending = await env.DB.prepare(
+    "SELECT id, message_text FROM public_replies WHERE moderation_state = 'PENDING' ORDER BY created_at ASC LIMIT 40",
+  ).all<{ id: string; message_text: string }>();
+  for (const reply of pending.results ?? []) {
+    const moderation = await moderate(env, reply.message_text);
+    if (moderation.state === "TEMPORARY_UNAVAILABLE") continue;
+    const state = moderation.state === "SAFE" ? "SAFE" : "REVIEW";
+    await env.DB.prepare(
+      "UPDATE public_replies SET moderation_state = ? WHERE id = ? AND moderation_state = 'PENDING'",
+    ).bind(state, reply.id).run();
+  }
+}
+
+async function processPendingChatMessages(env: Env): Promise<void> {
+  const pending = await env.DB.prepare(
+    "SELECT id, conversation_id, sender_uid, message_text FROM chat_messages WHERE moderation_state = 'PENDING' ORDER BY created_at ASC LIMIT 40",
+  ).all<{ id: string; conversation_id: string; sender_uid: string; message_text: string }>();
+  for (const message of pending.results ?? []) {
+    const moderation = await moderate(env, message.message_text);
+    if (moderation.state === "TEMPORARY_UNAVAILABLE") continue;
+    const state = moderation.state === "SAFE" ? "SAFE" : "UNSAFE";
+    const update = await env.DB.prepare(
+      "UPDATE chat_messages SET moderation_state = ?, moderation_categories = ? WHERE id = ? AND moderation_state = 'PENDING'",
+    ).bind(state, JSON.stringify(moderation.categories ?? []), message.id).run();
+    if (state === "SAFE" && (update.meta?.changes ?? 0) === 1) {
+      const conversation = await env.DB.prepare(
+        "SELECT user_a, user_b FROM conversations WHERE id = ? AND kind = 'CHAT' LIMIT 1",
+      ).bind(message.conversation_id).first<{ user_a: string; user_b: string }>();
+      if (conversation) {
+        const recipient = conversation.user_a === message.sender_uid ? conversation.user_b : conversation.user_a;
+        await notifyChatMessage(recipient, message.conversation_id, env);
+      }
+    }
+  }
 }
 
 async function releasePreviouslyHeldSafeMessages(env: Env): Promise<void> {
@@ -1982,35 +2039,28 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     if (Number(recent?.count ?? 0) >= 40) return json({ error: "CHAT_RATE_LIMIT" }, 429);
 
     const moderation = await moderate(env, message);
-    if (moderation.state === "TEMPORARY_UNAVAILABLE") {
-      return json({
-        error: "MODERATION_TEMPORARILY_UNAVAILABLE",
-        message: "A verificação de segurança está indisponível. A mensagem privada não foi enviada; tenta novamente mais tarde.",
-      }, 503);
-    }
-    if (moderation.state !== "SAFE") {
-      return json({
-        error: "MESSAGE_REQUIRES_REVIEW",
-        message: "Esta mensagem não pode ser enviada como está. Revê o texto e tenta novamente.",
-        categories: moderation.categories,
-      }, 422);
-    }
     const sender = await requireUser(uid, env);
     const languageTag = normalizeLanguage(body.language) ?? normalizeLanguage(sender?.preferred_language) ?? "pt";
     const id = uuid();
     const createdAt = isoNow();
+    const moderationState = moderation.state === "SAFE" ? "SAFE" : "PENDING";
     await env.DB.batch([
       env.DB.prepare(
-        "INSERT INTO chat_messages(id, conversation_id, sender_uid, message_text, message_language_tag, moderation_state, created_at) VALUES (?, ?, ?, ?, ?, 'SAFE', ?)",
-      ).bind(id, conversation.id, uid, message, languageTag, createdAt),
+        "INSERT INTO chat_messages(id, conversation_id, sender_uid, message_text, message_language_tag, moderation_state, moderation_categories, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      ).bind(id, conversation.id, uid, message, languageTag, moderationState,
+        JSON.stringify(moderation.categories ?? []), createdAt),
       env.DB.prepare(
         "UPDATE conversations SET last_message_at = ?, hidden_at_a = CASE WHEN user_a = ? THEN NULL ELSE hidden_at_a END, hidden_at_b = CASE WHEN user_b = ? THEN NULL ELSE hidden_at_b END WHERE id = ?",
       ).bind(createdAt, uid, uid, conversation.id),
     ]);
-    ctx.waitUntil(notifyChatMessage(otherUid, conversation.id, env));
+    if (moderationState === "SAFE") ctx.waitUntil(notifyChatMessage(otherUid, conversation.id, env));
     return json({
-      message: { id, conversation_id: conversation.id, sender_uid: uid, message_text: message, message_language_tag: languageTag, created_at: createdAt },
-    }, 201);
+      message: {
+        id, conversation_id: conversation.id, sender_uid: uid, message_text: message,
+        message_language_tag: languageTag, moderation_state: moderationState, created_at: createdAt,
+      },
+      status: moderationState === "SAFE" ? "SENT" : "QUEUED",
+    }, moderationState === "SAFE" ? 201 : 202);
   }
 
   const airplaneDeleteMatch = path.match(/^\/v1\/airplanes\/([^/]+)$/);
@@ -2059,12 +2109,12 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     ).bind(uid, uid, chatMatch[1]).run();
     if ((conversation as { kind?: string }).kind === "CHAT") {
       await env.DB.prepare(
-        "UPDATE chat_messages SET read_at = ? WHERE conversation_id = ? AND sender_uid <> ? AND read_at IS NULL",
+        "UPDATE chat_messages SET read_at = ? WHERE conversation_id = ? AND sender_uid <> ? AND read_at IS NULL AND moderation_state = 'SAFE'",
       ).bind(isoNow(), chatMatch[1], uid).run();
     }
     const messages = await env.DB.prepare(
-      "SELECT id, sender_uid, message_text, message_language_tag, created_at, read_at FROM chat_messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 150",
-    ).bind(chatMatch[1]).all();
+      "SELECT id, sender_uid, message_text, message_language_tag, moderation_state, created_at, read_at FROM chat_messages WHERE conversation_id = ? AND (moderation_state = 'SAFE' OR sender_uid = ?) ORDER BY created_at DESC LIMIT 150",
+    ).bind(chatMatch[1], uid).all();
     let chama: Record<string, unknown> | null = null;
     if ((conversation as { kind?: string }).kind === "CHAMA") {
       const history = await env.DB.prepare(
@@ -3101,13 +3151,13 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     const requestedPage = Number.parseInt(url.searchParams.get("page") ?? "0", 10);
     const page = Number.isFinite(requestedPage) ? Math.min(1000, Math.max(0, requestedPage)) : 0;
     const rows = await env.DB.prepare(
-      `SELECT r.id, r.message_text, r.created_at, r.sender_uid,
+      `SELECT r.id, r.message_text, r.created_at, r.sender_uid, r.moderation_state,
               u.pilot_name, u.pilot_handle, u.avatar_url,
               CASE WHEN u.country_visible = 1 THEN u.country_code ELSE NULL END AS country_code,
               CASE WHEN r.sender_uid = ? THEN 1 ELSE 0 END AS is_own
        FROM public_replies r
        JOIN users u ON u.uid = r.sender_uid
-       WHERE r.airplane_id = ? AND r.moderation_state = 'SAFE'
+       WHERE r.airplane_id = ? AND (r.moderation_state = 'SAFE' OR r.sender_uid = ?)
          AND NOT EXISTS (
            SELECT 1 FROM blocks b
            WHERE (b.blocker_uid = ? AND b.blocked_uid = r.sender_uid)
@@ -3115,7 +3165,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
          )
        ORDER BY r.created_at ASC, r.id ASC
        LIMIT 51 OFFSET ?`,
-    ).bind(uid, publicRepliesMatch[1], uid, uid, page * 50).all();
+    ).bind(uid, publicRepliesMatch[1], uid, uid, uid, page * 50).all();
     const results = rows.results ?? [];
     const hasMore = results.length > 50;
     return json({ items: results.slice(0, 50), hasMore, page });
@@ -3146,15 +3196,9 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     ).bind(uid, uid).first<{ count: number }>();
     if (Number(hourlyActivity?.count ?? 0) >= 10) return json({ error: "RATE_LIMIT_EXCEEDED" }, 429);
     const moderation = await moderate(env, message);
-    if (moderation.state === "UNSAFE") return json({ error: "MESSAGE_NOT_ALLOWED" }, 422);
-    if (moderation.state === "TEMPORARY_UNAVAILABLE") {
-      return json({
-        error: "MODERATION_TEMPORARILY_UNAVAILABLE",
-        message: "Safety checks are temporarily unavailable. Your reply was not sent; please try again.",
-      }, 503);
-    }
     const id = uuid();
-    const moderationState = moderation.state === "SAFE" ? "SAFE" : "REVIEW";
+    const moderationState = moderation.state === "SAFE" ? "SAFE"
+      : moderation.state === "TEMPORARY_UNAVAILABLE" ? "PENDING" : "REVIEW";
     try {
       await env.DB.prepare("INSERT INTO public_replies(id, airplane_id, sender_uid, message_text, moderation_state) VALUES (?, ?, ?, ?, ?)")
         .bind(id, publicRepliesMatch[1], uid, message, moderationState).run();
@@ -3163,9 +3207,13 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       if (reason.includes("PAPER_PLANE_RATE_LIMIT")) return json({ error: "RATE_LIMIT_EXCEEDED" }, 429);
       throw error;
     }
-    return moderationState === "SAFE"
-      ? json({ id, status: "PUBLISHED" }, 201)
-      : json({ id, status: "HELD_REVIEW" }, 202);
+    if (moderationState === "SAFE") return json({ id, status: "PUBLISHED" }, 201);
+    return json({
+      id, status: moderationState === "PENDING" ? "QUEUED" : "HELD_REVIEW",
+      message: moderationState === "PENDING"
+        ? "Reply received. Safety check will retry automatically."
+        : "Reply received and held for review.",
+    }, 202);
   }
 
   const translationMatch = path.match(/^\/v1\/airplanes\/([^/]+)\/translation$/);
@@ -3213,7 +3261,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
            FROM chat_messages m
            JOIN conversations c ON c.id = m.conversation_id
            WHERE (c.user_a = ? OR c.user_b = ?) AND c.kind = 'CHAT'
-             AND m.sender_uid <> ? AND m.id IN (${placeholders})
+             AND m.sender_uid <> ? AND m.moderation_state = 'SAFE' AND m.id IN (${placeholders})
            ORDER BY m.created_at ASC`,
         ).bind(uid, uid, uid, ...requestedIds).all<{
           id: string; message_text: string; message_language_tag: string;
@@ -3221,7 +3269,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       : await env.DB.prepare(
           `SELECT id, message_text, message_language_tag
            FROM chat_messages
-           WHERE conversation_id = ? AND sender_uid <> ? AND id IN (${placeholders})
+           WHERE conversation_id = ? AND sender_uid <> ? AND moderation_state = 'SAFE' AND id IN (${placeholders})
            ORDER BY created_at ASC`,
         ).bind(chatTranslationsMatch[1], uid, ...requestedIds).all<{
           id: string; message_text: string; message_language_tag: string;
@@ -3257,7 +3305,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     ).bind(chatTranslationMatch[1], uid, uid).first();
     if (!conversation) return json({ error: "CHAT_NOT_FOUND" }, 404);
     const message = await env.DB.prepare(
-      "SELECT id, message_text, message_language_tag FROM chat_messages WHERE id = ? AND conversation_id = ? LIMIT 1",
+      "SELECT id, message_text, message_language_tag FROM chat_messages WHERE id = ? AND conversation_id = ? AND moderation_state = 'SAFE' LIMIT 1",
     ).bind(chatTranslationMatch[2], chatTranslationMatch[1]).first<{ id: string; message_text: string; message_language_tag: string }>();
     if (!message) return json({ error: "NOT_FOUND" }, 404);
     const source = normalizeLanguage(message.message_language_tag) ?? "pt";
@@ -3333,13 +3381,13 @@ export default {
          ) <= strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days')`,
     ).bind(isoNow()).run();
 
-    // Retry saved airplanes when the moderation provider was temporarily unavailable.
+    // Retry accepted content queued while the safety provider was unavailable.
     const pending = await env.DB.prepare(
       "SELECT id FROM airplanes WHERE status = 'QUEUED' AND moderation_state = 'PENDING' AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at ASC LIMIT 30",
     ).bind(isoNow()).all<{ id: string }>();
-    for (const plane of pending.results ?? []) {
-      await processPendingAirplane(plane.id, env);
-    }
+    for (const plane of pending.results ?? []) await processPendingAirplane(plane.id, env);
+    await processPendingPublicReplies(env);
+    await processPendingChatMessages(env);
 
     // Recheck legacy technical holds only after another fresh primary guard decision.
     await releasePreviouslyHeldSafeMessages(env);
