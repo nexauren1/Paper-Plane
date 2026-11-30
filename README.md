@@ -22,10 +22,9 @@ The first release concentrates on the full message journey instead of optional e
 - Android push notifications, an in-app foreground notification banner and shortcuts to the exact incoming airplane or Chama.
 - A worldwide friends list with pilot-handle search, friend requests and shareable invite links.
 - Chama private chat, activated only after a private airplane reply is delivered to the original sender.
-- An offline multiple-choice Quiz with Geography, Nature and Culture categories.
 - Categorized support requests with a private ticket history.
 
-The animated flight globe is included in the flight tracker and Open Sky home. It uses server-recorded estimated routes between country reference points, not GPS or live physical aircraft data. Chama is a private one-to-one chat that appears only after a reply airplane is delivered; adding a friend alone does not start a conversation. Friend search and random matching stay within the same self-declared age group; this is not independent age verification. The Quiz runs locally and does not need an account or network after the app has loaded. A separate operator app is in `admin_app/` and is built as its own APK by CI.
+The animated flight globe is included in the flight tracker and Open Sky home. It uses server-recorded estimated routes between country reference points, not GPS or live physical aircraft data. Chama is a private one-to-one chat that appears only after a reply airplane is delivered; adding a friend alone does not start a conversation. Friend search and random matching stay within the same self-declared age group; this is not independent age verification. A separate operator app is in `admin_app/` and is built as its own APK by CI.
 
 ## Architecture
 
