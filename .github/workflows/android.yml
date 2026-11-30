@@ -59,6 +59,12 @@ jobs:
                   <data android:scheme="https"
                         android:host="paper-plane.nexaurenstore.workers.dev"
                         android:pathPrefix="/invite" />
+              </intent-filter>
+              <intent-filter>
+                  <action android:name="android.intent.action.VIEW" />
+                  <category android:name="android.intent.category.DEFAULT" />
+                  <category android:name="android.intent.category.BROWSABLE" />
+                  <data android:scheme="paperplane" android:host="invite" />
               </intent-filter>"""
           if 'android:host="paper-plane.nexaurenstore.workers.dev"' not in content:
               if "</activity>" not in content:
