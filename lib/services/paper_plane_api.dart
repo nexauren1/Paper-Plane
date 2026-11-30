@@ -493,5 +493,51 @@ class PaperPlaneApi {
         body: {'message': message, 'language': language, 'allowReply': allowReply},
       );
 
+  /// Batch-translate fixed interface labels without sending user content.
+  /// The Worker caches translations by source text and target language.
+  Future<List<String>> translateInterfaceTexts(
+    List<String> texts,
+    String language,
+  ) async {
+    if (texts.isEmpty) return const <String>[];
+    final uri = Uri.parse('$baseUrl/v1/site/translate');
+    final response = await _client.post(
+      uri,
+      headers: const {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({
+        'sourceLanguage': 'pt',
+        'language': language,
+        'texts': texts.take(40).toList(),
+      }),
+    ).timeout(const Duration(seconds: 35));
+
+    Map<String, dynamic> payload;
+    try {
+      final decoded = jsonDecode(response.body);
+      payload = decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+    } catch (_) {
+      payload = <String, dynamic>{};
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final code = payload['error']?.toString() ?? 'TRANSLATION_UNAVAILABLE';
+      throw PaperPlaneApiException(
+        code,
+        payload['message']?.toString() ?? 'A tradução da interface não está disponível.',
+        statusCode: response.statusCode,
+      );
+    }
+    final values = payload['translations'];
+    if (values is! List || values.length != texts.take(40).length) {
+      throw const PaperPlaneApiException(
+        'INVALID_TRANSLATION_RESPONSE',
+        'O serviço devolveu uma tradução incompleta.',
+      );
+    }
+    return values.map((value) => value?.toString() ?? '').toList(growable: false);
+  }
+
   void close() => _client.close();
 }
