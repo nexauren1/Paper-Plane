@@ -376,7 +376,7 @@ class PaperPlaneApi {
   }) {
     final query = <String, String>{
       if (country != null && country.isNotEmpty) 'country': country.toUpperCase(),
-      if (language == 'pt' || language == 'en') 'language': language!,
+      if (language != null && language.isNotEmpty) 'language': language,
       if (const {'FOR_YOU', 'FOLLOWING', 'POPULAR'}.contains(feed)) 'feed': feed,
     };
     final suffix = query.isEmpty ? '' : '?${Uri(queryParameters: query).query}';
