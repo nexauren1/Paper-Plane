@@ -402,31 +402,13 @@ async function createAirplane(
     return json({ error: "DUPLICATE_MESSAGE", message: "This text was already sent recently." }, 429);
   }
 
-  const moderation = await moderate(env, message);
-  if (moderation.state === "UNSAFE") {
-    return json({ error: "MESSAGE_NOT_ALLOWED", categories: moderation.categories }, 422);
-  }
-  // An outage is not a rejection: save the plane as PENDING and let the queue/cron retry safely.
-  const moderationPending = moderation.state === "TEMPORARY_UNAVAILABLE";
-  const moderationState = moderationPending ? "PENDING" : moderation.state;
+  // Persist first. The safety check runs after this request is accepted so an AI
+  // delay or temporary outage never prevents the sender from submitting a plane.
   const id = uuid();
-  let status: string;
-  if (moderationPending) status = "QUEUED";
-  else if (moderation.state === "REVIEW") status = "HELD_REVIEW";
-  else if (audience === "PUBLIC") status = "DELIVERED";
-  else if (forcedRecipient) status = "FLYING";
-  else status = "QUEUED";
-
+  const status = "QUEUED";
+  const moderationState = "PENDING";
   const createdAt = isoNow();
-  const expiresAt = moderationPending
-    ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
-    : audience === "PUBLIC"
-      ? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
-      : status === "QUEUED"
-        ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
-        : status === "HELD_REVIEW"
-          ? new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString()
-          : null;
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 
   try {
     await env.DB.prepare(
@@ -434,9 +416,8 @@ async function createAirplane(
     ).bind(
       id, uid, forcedRecipient ?? null, replyToId ?? null, audience, message, language, languageTag, mood, destination,
       user.country_visible === 1 ? user.country_code : null, body.allowReply === false ? 0 : 1, status,
-      moderationState, JSON.stringify(moderation.categories), contentHash,
-      audience === "PUBLIC" && !moderationPending ? createdAt : null,
-      expiresAt, requestedPlaneModel,
+      moderationState, JSON.stringify([]), contentHash,
+      null, expiresAt, requestedPlaneModel,
     ).run();
   } catch (error) {
     const reason = String(error);
@@ -450,43 +431,9 @@ async function createAirplane(
     "UPDATE onboarding_first_flights SET state = 'LAUNCHED', updated_at = ? WHERE uid = ? AND state = 'READY_TO_LAUNCH'",
   ).bind(isoNow(), uid).run();
 
-  if (directFlight && status === "FLYING") {
-    await env.DB.prepare(
-      "UPDATE airplanes SET flight_distance_km = ?, flight_duration_seconds = ?, flight_started_at = ?, estimated_arrival_at = ?, route_json = ? WHERE id = ?",
-    ).bind(directFlight.distanceKm, directFlight.durationSeconds, directFlight.startedAt, directFlight.arrivalAt, directFlight.routeJson, id).run();
-  }
-
-
-  if (status === "DELIVERED") {
-    await env.DB.prepare("INSERT OR IGNORE INTO public_sky (airplane_id) VALUES (?)").bind(id).run();
-  } else if (moderationPending) {
-    try {
-      await env.DELIVERY_QUEUE.send({ type: "MODERATE_AIRPLANE", airplaneId: id });
-    } catch {
-      // The scheduled worker also retries persisted pending moderation rows.
-    }
-  } else if (status === "QUEUED") {
-    // Match immediately so a ready recipient does not wait for the next queue/cron tick.
-    await matchAirplane(id, env);
-    const latest = await env.DB.prepare("SELECT status FROM airplanes WHERE id = ?")
-      .bind(id).first<{ status: string }>();
-    if (latest?.status === "QUEUED") {
-      try {
-        await env.DELIVERY_QUEUE.send({ type: "MATCH_AIRPLANE", airplaneId: id });
-      } catch {
-        // The scheduled matcher will pick up this saved plane.
-      }
-    }
-  } else if (status === "FLYING" && directFlight) {
-    try {
-      await env.DELIVERY_QUEUE.send(
-        { type: "DELIVER_AIRPLANE", airplaneId: id },
-        { delaySeconds: directFlight.durationSeconds },
-      );
-    } catch {
-      // The scheduled arrival sweep is the fallback if queue delivery is unavailable.
-    }
-  }
+  // Safety moderation happens after persistence. The scheduled Worker is the retry
+  // path if the background execution is interrupted or Workers AI is unavailable.
+  ctx.waitUntil(processPendingAirplane(id, env));
 
   if (body.firstFlight === true) {
     await env.DB.prepare(
@@ -495,15 +442,9 @@ async function createAirplane(
   }
 
   return json({
-    airplane: {
-      id,
-      status: moderationPending ? "PENDING_MODERATION" : status,
-      moderation: moderationPending ? "PENDING" : moderation.state,
-    },
-    message: moderationPending
-      ? "Your plane is saved and will be launched automatically after safety checks."
-      : status === "HELD_REVIEW" ? "Held for safety review." : "Plane accepted.",
-  }, moderationPending || status === "HELD_REVIEW" ? 202 : 201);
+    airplane: { id, status: "PENDING_MODERATION", moderation: "PENDING" },
+    message: "Your plane is saved. It will become visible or start flying after its safety check.",
+  }, 202);
 }
 
 async function matchAirplane(airplaneId: string, env: Env) {
