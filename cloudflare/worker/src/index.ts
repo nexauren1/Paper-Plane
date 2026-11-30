@@ -1134,7 +1134,7 @@ async function releasePreviouslyHeldSafeMessages(env: Env): Promise<void> {
 }
 
 
-type EngagementMetric = "sent" | "received" | "replies" | "friends" | "publicReplies" | "quizRounds" | "correctAnswers" | "perfectQuizzes" | "chamas" | "chats" | "chamaMessages" | "chatMessages" | "totalXp";
+type EngagementMetric = "sent" | "received" | "replies" | "friends" | "publicReplies" | "chamas" | "chats" | "chamaMessages" | "chatMessages" | "totalXp";
 const ENGAGEMENT_MISSIONS: Array<{ key: string; title: string; description: string; target: number; xp: number; metric: EngagementMetric }> = [
   { key: "first_flight", title: "Primeiro voo", description: "Lança o teu primeiro avião.", target: 1, xp: 25, metric: "sent" },
   { key: "send_five", title: "Mensageiro ativo", description: "Envia cinco aviões para o mundo.", target: 5, xp: 60, metric: "sent" },
@@ -1145,11 +1145,6 @@ const ENGAGEMENT_MISSIONS: Array<{ key: string; title: string; description: stri
   { key: "invite_friend", title: "Liga dois mundos", description: "Convida um amigo e confirma a amizade.", target: 1, xp: 75, metric: "friends" },
   { key: "invite_five", title: "Rede mundial", description: "Constrói uma rede com cinco amigos.", target: 5, xp: 220, metric: "friends" },
   { key: "open_sky_voice", title: "Voz do Open Sky", description: "Publica uma resposta no Open Sky.", target: 1, xp: 35, metric: "publicReplies" },
-  { key: "quiz_first", title: "Mente curiosa", description: "Termina a tua primeira ronda de Quiz.", target: 1, xp: 25, metric: "quizRounds" },
-  { key: "quiz_three", title: "Aprendiz do céu", description: "Termina três rondas de Quiz.", target: 3, xp: 65, metric: "quizRounds" },
-  { key: "quiz_ten", title: "Mestre das perguntas", description: "Termina dez rondas de Quiz.", target: 10, xp: 180, metric: "quizRounds" },
-  { key: "quiz_fifty_answers", title: "Curiosidade sem limites", description: "Acerta 50 respostas no Quiz.", target: 50, xp: 130, metric: "correctAnswers" },
-  { key: "perfect_quiz", title: "Ronda perfeita", description: "Termina uma ronda sem errar.", target: 1, xp: 100, metric: "perfectQuizzes" },
   { key: "receive_first", title: "Primeira carta recebida", description: "Recebe o teu primeiro avião.", target: 1, xp: 25, metric: "received" },
   { key: "receive_twenty_five", title: "Caixa do mundo", description: "Recebe 25 aviões.", target: 25, xp: 200, metric: "received" },
   { key: "send_fifty", title: "Piloto incansável", description: "Envia 50 aviões.", target: 50, xp: 300, metric: "sent" },
@@ -1162,13 +1157,10 @@ const ENGAGEMENT_MISSIONS: Array<{ key: string; title: string; description: stri
   { key: "chama_ten_messages", title: "Alimenta a chama", description: "Envia dez mensagens nas tuas Chamas.", target: 10, xp: 120, metric: "chamaMessages" },
   { key: "chat_twenty_messages", title: "Papo pelo mundo", description: "Envia 20 mensagens em Chats privados.", target: 20, xp: 140, metric: "chatMessages" },
   { key: "open_sky_five", title: "Voz da comunidade", description: "Publica cinco respostas no Open Sky.", target: 5, xp: 110, metric: "publicReplies" },
-  { key: "quiz_twenty_five", title: "Enciclopédia ambulante", description: "Termina 25 rondas de Quiz.", target: 25, xp: 350, metric: "quizRounds" },
-  { key: "quiz_hundred_correct", title: "Mente brilhante", description: "Acerta 100 respostas no Quiz.", target: 100, xp: 240, metric: "correctAnswers" },
-  { key: "three_perfect_quizzes", title: "Perfeição tripla", description: "Conclui três rondas sem errar.", target: 3, xp: 300, metric: "perfectQuizzes" },
-  { key: "xp_five_hundred", title: "A caminho da lenda", description: "Acumula 500 XP entre Quiz e missões.", target: 500, xp: 200, metric: "totalXp" }
+  { key: "xp_five_hundred", title: "A caminho da lenda", description: "Acumula 500 XP em atividades do Paper Plane.", target: 500, xp: 200, metric: "totalXp" }
 ];
 
-async function loadEngagementStats(uid: string, env: Env): Promise<Record<EngagementMetric, number> & { quizXp: number; missionXp: number }> {
+async function loadEngagementStats(uid: string, env: Env): Promise<Record<EngagementMetric, number> & { missionXp: number }> {
   const row = await env.DB.prepare(
     `SELECT
       (SELECT COUNT(*) FROM airplanes WHERE sender_uid = ? AND status <> 'REJECTED') AS sent,
@@ -1176,26 +1168,20 @@ async function loadEngagementStats(uid: string, env: Env): Promise<Record<Engage
       (SELECT COUNT(*) FROM airplanes WHERE sender_uid = ? AND reply_to_id IS NOT NULL AND status <> 'REJECTED') AS replies,
       (SELECT COUNT(*) FROM friendships WHERE status = 'ACCEPTED' AND (requester_uid = ? OR addressee_uid = ?)) AS friends,
       (SELECT COUNT(*) FROM public_replies WHERE sender_uid = ? AND moderation_state = 'SAFE') AS publicReplies,
-      (SELECT COUNT(*) FROM quiz_attempts WHERE uid = ?) AS quizRounds,
-      (SELECT COALESCE(SUM(correct_count), 0) FROM quiz_attempts WHERE uid = ?) AS correctAnswers,
-      (SELECT COUNT(*) FROM quiz_attempts WHERE uid = ? AND correct_count = question_count) AS perfectQuizzes,
-      (SELECT COALESCE(SUM(xp_awarded), 0) FROM quiz_attempts WHERE uid = ?) AS quizXp,
       (SELECT COALESCE(SUM(xp), 0) FROM pilot_reward_claims WHERE uid = ?) AS missionXp,
       (SELECT COUNT(*) FROM conversations WHERE kind = 'CHAMA' AND (user_a = ? OR user_b = ?)) AS chamas,
       (SELECT COUNT(*) FROM conversations WHERE kind = 'CHAT' AND (user_a = ? OR user_b = ?)) AS chats,
-      (SELECT COUNT(*) FROM chat_messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.sender_uid = ? AND c.kind = 'CHAMA') AS chamaMessages,
-      (SELECT COUNT(*) FROM chat_messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.sender_uid = ? AND c.kind = 'CHAT') AS chatMessages`,
-  ).bind(uid, uid, uid, uid, uid, uid, uid, uid, uid, uid, uid, uid, uid, uid, uid, uid, uid).first<Record<string, number>>();
-  const quizXp = Number(row?.quizXp ?? 0);
+      (SELECT COUNT(*) FROM chat_messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.sender_uid = ? AND c.kind = 'CHAMA' AND m.moderation_state = 'SAFE') AS chamaMessages,
+      (SELECT COUNT(*) FROM chat_messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.sender_uid = ? AND c.kind = 'CHAT' AND m.moderation_state = 'SAFE') AS chatMessages`,
+  ).bind(uid, uid, uid, uid, uid, uid, uid, uid, uid, uid, uid, uid, uid).first<Record<string, number>>();
   const missionXp = Number(row?.missionXp ?? 0);
   return {
     sent: Number(row?.sent ?? 0), received: Number(row?.received ?? 0),
     replies: Number(row?.replies ?? 0), friends: Number(row?.friends ?? 0),
-    publicReplies: Number(row?.publicReplies ?? 0), quizRounds: Number(row?.quizRounds ?? 0),
-    correctAnswers: Number(row?.correctAnswers ?? 0), perfectQuizzes: Number(row?.perfectQuizzes ?? 0),
+    publicReplies: Number(row?.publicReplies ?? 0),
     chamas: Number(row?.chamas ?? 0), chats: Number(row?.chats ?? 0),
     chamaMessages: Number(row?.chamaMessages ?? 0), chatMessages: Number(row?.chatMessages ?? 0),
-    quizXp, missionXp, totalXp: quizXp + missionXp,
+    missionXp, totalXp: missionXp,
   };
 }
 
@@ -1230,14 +1216,10 @@ async function loadGamification(uid: string, env: Env) {
     { key: "first_reply", title: "Resposta enviada", icon: "reply", description: "Respondeste a um avião.", unlocked: stats.replies >= 1 },
     { key: "friend_network", title: "Rede de amigos", icon: "people", description: "Confirmaste a amizade com alguém.", unlocked: stats.friends >= 1 },
     { key: "open_sky", title: "Voz aberta", icon: "forum", description: "Publicaste no Open Sky.", unlocked: stats.publicReplies >= 1 },
-    { key: "curious_mind", title: "Mente curiosa", icon: "quiz", description: "Terminaste três rondas de Quiz.", unlocked: stats.quizRounds >= 3 },
-    { key: "perfect_round", title: "Ronda perfeita", icon: "star", description: "Acertaste todas as perguntas de uma ronda.", unlocked: stats.perfectQuizzes >= 1 },
-    { key: "quiz_master", title: "Mestre do Quiz", icon: "school", description: "Terminaste dez rondas de Quiz.", unlocked: stats.quizRounds >= 10 },
     { key: "first_flame", title: "Primeira Chama", icon: "flame", description: "Criaste a tua primeira Chama.", unlocked: stats.chamas >= 1 },
     { key: "chat_starter", title: "Conversador", icon: "chat", description: "Abriste o teu primeiro Chat privado.", unlocked: stats.chats >= 1 },
     { key: "fire_keeper", title: "Guardião da Chama", icon: "flame", description: "Enviaste dez mensagens em Chamas.", unlocked: stats.chamaMessages >= 10 },
     { key: "world_friend", title: "Embaixador", icon: "globe", description: "Confirmaste amizade com dez copilotos.", unlocked: stats.friends >= 10 },
-    { key: "curiosity_hundred", title: "Curiosidade sem fim", icon: "brain", description: "Acertaste 100 respostas no Quiz.", unlocked: stats.correctAnswers >= 100 },
   ];
   return {
     xp, level, title: titles[Math.min(titles.length - 1, level - 1)],
@@ -1245,27 +1227,6 @@ async function loadGamification(uid: string, env: Env) {
     levelProgress: Math.max(0, Math.min(1, (xp - levelStartXp) / Math.max(1, nextLevelXp - levelStartXp))),
     stats, missions, badges,
   };
-}
-
-async function awardQuizAttempt(uid: string, body: Record<string, unknown>, env: Env) {
-  const category = text(body.category, 32) || "Geral";
-  const questionCount = Number(body.questionCount);
-  const correctCount = Number(body.correctCount);
-  if (!Number.isInteger(questionCount) || questionCount !== 10 ||
-      !Number.isInteger(correctCount) || correctCount < 0 || correctCount > questionCount) {
-    return json({ error: "INVALID_QUIZ_RESULT", message: "A ronda deve conter dez perguntas válidas." }, 400);
-  }
-  const daily = await env.DB.prepare(
-    "SELECT COUNT(*) AS count FROM quiz_attempts WHERE uid = ? AND created_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')",
-  ).bind(uid).first<{ count: number }>();
-  if (Number(daily?.count ?? 0) >= 20) return json({ error: "QUIZ_DAILY_LIMIT" }, 429);
-  const xpAwarded = 10 + correctCount * 2;
-  const id = uuid();
-  const createdAt = isoNow();
-  await env.DB.prepare(
-    "INSERT INTO quiz_attempts(id, uid, category, question_count, correct_count, xp_awarded, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-  ).bind(id, uid, category, questionCount, correctCount, xpAwarded, createdAt).run();
-  return json({ ok: true, attempt: { id, category, questionCount, correctCount, xpAwarded, createdAt }, gamification: await loadGamification(uid, env) }, 201);
 }
 
 async function translateMessage(
@@ -1839,12 +1800,6 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       return json({ error: "MISSION_ALREADY_CLAIMED", gamification: await loadGamification(uid, env) }, 409);
     }
     return json({ ok: true, missionKey, xpAwarded: mission.xp, gamification: await loadGamification(uid, env) });
-  }
-
-  if (method === "POST" && path === "/v1/quiz/attempts") {
-    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
-    if (!body) return json({ error: "INVALID_JSON" }, 400);
-    return awardQuizAttempt(uid, body, env);
   }
 
 
