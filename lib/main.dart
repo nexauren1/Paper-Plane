@@ -4821,6 +4821,19 @@ class _OpenSkyPageState extends State<OpenSkyPage> {
                                             ]),
                                             const SizedBox(height: 5),
                                             PlaneText(item['message_text']?.toString() ?? '', style: const TextStyle(color: Colors.white70, fontSize: 12, height: 1.4)),
+                                            if (item['is_own'] == 1 && item['moderation_state'] == 'PENDING') ...[
+                                              const SizedBox(height: 7),
+                                              const Row(mainAxisSize: MainAxisSize.min, children: [
+                                                SizedBox(width: 11, height: 11, child: CircularProgressIndicator(strokeWidth: 1.7, color: Color(0xFFFFD978))),
+                                                SizedBox(width: 6),
+                                                PlaneText('A verificar · só tu vês esta resposta por enquanto.',
+                                                  style: TextStyle(color: Color(0xFFFFD978), fontSize: 9, fontWeight: FontWeight.w700)),
+                                              ]),
+                                            ] else if (item['is_own'] == 1 && item['moderation_state'] == 'REVIEW') ...[
+                                              const SizedBox(height: 7),
+                                              const PlaneText('A resposta está retida para revisão de segurança.',
+                                                style: TextStyle(color: Color(0xFFFFD978), fontSize: 9, fontWeight: FontWeight.w700)),
+                                            ],
                                             const SizedBox(height: 5),
                                             PlaneText(_timeAgo(item['created_at']?.toString()), style: const TextStyle(color: Colors.white38, fontSize: 9)),
                                           ],
