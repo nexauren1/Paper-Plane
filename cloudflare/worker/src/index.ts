@@ -196,7 +196,7 @@ async function moderate(env: Env, message: string): Promise<{ state: "SAFE" | "R
   // Clear spam signals are held after submission. They are never published
   // while awaiting review, and do not block the sender's initial send action.
   if (hasHighConfidenceSpamSignals(message)) {
-    return { state: "REVIEW", categories: ["SPAM"] };
+    return { state: "UNSAFE", categories: ["SPAM"] };
   }
   // Llama Guard 3 screens for high-risk content. Uncertain results are held
   // for review rather than silently published.
@@ -986,7 +986,9 @@ async function processPendingPublicReply(replyId: string, env: Env): Promise<voi
   if (!reply) return;
   const moderation = await moderate(env, reply.message_text);
   if (moderation.state === "TEMPORARY_UNAVAILABLE") return;
-  const state = moderation.state === "SAFE" ? "SAFE" : "REVIEW";
+  const state = moderation.state === "SAFE"
+    ? "SAFE"
+    : moderation.state === "UNSAFE" ? "UNSAFE" : "REVIEW";
   await env.DB.prepare(
     "UPDATE public_replies SET moderation_state = ? WHERE id = ? AND moderation_state = 'PENDING'",
   ).bind(state, reply.id).run();
