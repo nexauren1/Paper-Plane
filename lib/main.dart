@@ -54,6 +54,8 @@ class _PaperPlaneAppState extends State<PaperPlaneApp> {
   @override
   void initState() {
     super.initState();
+    PaperPlaneLocale.machineTranslationLoader =
+        (texts, language) => PaperPlaneApi.instance.translateInterfaceTexts(texts, language);
     _initializePlatformServices();
   }
 
@@ -102,7 +104,7 @@ class _PaperPlaneAppState extends State<PaperPlaneApp> {
       valueListenable: PaperPlaneLocale.current,
       builder: (context, locale, _) => MaterialApp(
       locale: locale,
-      supportedLocales: const [Locale('pt'), Locale('en'), Locale('es'), Locale('fr'), Locale('de')],
+      supportedLocales: const [Locale('en'), Locale('pt'), Locale('es'), Locale('fr'), Locale('de')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       scaffoldMessengerKey: PaperPlaneNotifications.scaffoldMessengerKey,
       title: 'Paper Plane',
