@@ -28,6 +28,7 @@ class ChatHubScreen extends StatefulWidget {
 class _ChatHubScreenState extends State<ChatHubScreen> {
   int _filter = 0;
   bool _loading = true;
+  bool _refreshing = false;
   bool _searchOpen = false;
   bool _searching = false;
   String? _error;
@@ -113,6 +114,8 @@ class _ChatHubScreenState extends State<ChatHubScreen> {
   }
 
   Future<void> _refresh({bool silent = false}) async {
+    if (_refreshing) return;
+    _refreshing = true;
     if (!silent && mounted) setState(() { _loading = true; _error = null; });
     try {
       final responses = await Future.wait([
@@ -148,6 +151,8 @@ class _ChatHubScreenState extends State<ChatHubScreen> {
             ? error.message
             : PaperPlaneLocale.translate('Não foi possível carregar as conversas.');
       });
+    } finally {
+      _refreshing = false;
     }
   }
 
@@ -1024,6 +1029,7 @@ class _ChamaConversationScreenState extends State<ChamaConversationScreen> {
   final ScrollController _scroll = ScrollController();
   Timer? _poller;
   bool _loading = true;
+  bool _refreshing = false;
   bool _sending = false;
   String _name = '';
   String _handle = '';
@@ -1048,7 +1054,11 @@ class _ChamaConversationScreenState extends State<ChamaConversationScreen> {
     _myLanguage = PaperPlaneLocale.current.value.languageCode;
     PaperPlaneLocale.current.addListener(_onLocaleChanged);
     _refresh();
-    _poller = Timer.periodic(const Duration(seconds: 4), (_) => _refresh(silent: true));
+    _poller = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        _refresh(silent: true);
+      }
+    });
   }
 
   @override
@@ -1162,6 +1172,8 @@ class _ChamaConversationScreenState extends State<ChamaConversationScreen> {
   }
 
   Future<void> _refresh({bool silent = false}) async {
+    if (_refreshing) return;
+    _refreshing = true;
     if (!silent && mounted) setState(() => _loading = true);
     try {
       final data = await PaperPlaneApi.instance.getChat(widget.conversationId);
@@ -1204,6 +1216,8 @@ class _ChamaConversationScreenState extends State<ChamaConversationScreen> {
         _loading = false;
         _error = error is PaperPlaneApiException ? error.message : 'Não foi possível carregar a conversa.';
       });
+    } finally {
+      _refreshing = false;
     }
   }
 
