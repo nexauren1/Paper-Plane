@@ -356,7 +356,19 @@ DB.execute(
 assert DB.execute("SELECT ended_at FROM conversations WHERE id = 'chama-1'").fetchone()[0] == "2026-11-09T12:05:00.000Z"
 
 
-# Release-hardening tables: Admin notification history and privacy deletion tombstones.
+# Release-hardening tables: Admin history, privacy tombstones and cached site translations.
+site_translation_tables = {
+    row[0] for row in DB.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table'"
+    ).fetchall()
+}
+assert {"website_translation_cache", "website_translation_rate_limits"}.issubset(site_translation_tables), (
+    "Missing public-site translation cache or request-rate table"
+)
+assert DB.execute("PRAGMA foreign_key_check").fetchall() == [], (
+    "A migration left one or more broken foreign-key references"
+)
+
 assert DB.execute(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'admin_notifications'"
 ).fetchone() is not None, "Missing admin_notifications history table"
