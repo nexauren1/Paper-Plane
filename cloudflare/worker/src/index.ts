@@ -572,7 +572,7 @@ function pushNoticeCopy(language: string | null | undefined, kind: PushNoticeKin
       PLANE_DELIVERED: { title: "Dein Papierflieger hat sein Ziel erreicht", body: "Dein Flugzeug wurde zugestellt. Achte auf eine mögliche Antwort." },
     },
   };
-  return (copy[lang] ?? copy.pt)[kind];
+  return (copy[lang] ?? (lang === "pt" ? copy.pt : copy.en))[kind];
 }
 
 async function notifyNewPlane(uid: string, airplaneId: string, env: Env) {
@@ -658,7 +658,7 @@ async function notifyChatMessage(uid: string, conversationId: string, env: Env) 
   for (const device of devices.results ?? []) {
     try {
       const copy = pushNoticeCopy(device.preferred_language, "CHAT_MESSAGE");
-      await fetch(`https://fcm.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/messages:send`, {
+      const response = await fetch(`https://fcm.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/messages:send`, {
         method: "POST",
         headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
         body: JSON.stringify({
@@ -670,8 +670,18 @@ async function notifyChatMessage(uid: string, conversationId: string, env: Env) 
           },
         }),
       });
+      if (!response.ok) {
+        const failure = await response.json().catch(() => ({})) as {
+          error?: { details?: Array<{ errorCode?: string }> };
+        };
+        const errorCode = failure.error?.details?.find((detail) => detail.errorCode)?.errorCode;
+        if (errorCode === "UNREGISTERED") {
+          await env.DB.prepare("DELETE FROM devices WHERE uid = ? AND fcm_token = ?")
+            .bind(uid, device.fcm_token).run();
+        }
+      }
     } catch {
-      // Chat delivery remains stored even when the push service is unavailable.
+      // Chat delivery remains stored even when the optional push service is unavailable.
     }
   }
 }
