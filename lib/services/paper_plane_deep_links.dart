@@ -24,9 +24,12 @@ class PaperPlaneDeepLinks {
   }
 
   void _handleUri(Uri uri) {
-    final isPaperPlaneInvite = uri.scheme == 'https' &&
+    final isVerifiedWebInvite = uri.scheme == 'https' &&
         uri.host == 'paper-plane.nexaurenstore.workers.dev' &&
         uri.path == '/invite';
+    final isCustomSchemeInvite = uri.scheme == 'paperplane' &&
+        uri.host == 'invite';
+    final isPaperPlaneInvite = isVerifiedWebInvite || isCustomSchemeInvite;
     if (!isPaperPlaneInvite) return;
 
     final handle = (uri.queryParameters['handle'] ?? '')
