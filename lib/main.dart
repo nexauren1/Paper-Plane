@@ -19,7 +19,6 @@ import 'screens/pilot_profile_setup_screen.dart';
 import 'screens/first_flight_workshop_screen.dart';
 import 'screens/support_screen.dart';
 import 'screens/chat_hub_screen.dart';
-import 'screens/quiz_screen.dart';
 import 'widgets/report_dialog.dart';
 import 'widgets/pilot_avatar.dart';
 
@@ -1291,7 +1290,7 @@ class _HomePageState extends State<HomePage> {
           PlaneText('O teu mundo, a uma mensagem de distância.',
             style: const TextStyle(fontSize: 24, height: 1.08, fontWeight: FontWeight.w900, letterSpacing: -0.5)),
           const SizedBox(height: 5),
-          const PlaneText('Descobre pessoas, ideias e culturas em todo o mundo.',
+          const PlaneText('Descobre pessoas, mensagens e perspetivas de todo o mundo.',
             style: TextStyle(color: Colors.white60, fontSize: 12, height: 1.45)),
           const SizedBox(height: 16),
           Container(
@@ -1371,11 +1370,11 @@ class _HomePageState extends State<HomePage> {
             )),
             const SizedBox(width: 10),
             Expanded(child: _featureCard(
-              icon: Icons.stars_rounded,
-              title: 'Quiz do mundo',
-              subtitle: 'Joga e ganha XP',
-              gradient: const [Color(0xFF38206D), Color(0xFF142C62)],
-              onTap: () => ppPush(context, const QuizScreen()),
+              icon: Icons.people_alt_rounded,
+              title: 'Amigos pelo mundo',
+              subtitle: 'Encontra pessoas e conversa',
+              gradient: const [Color(0xFF123E72), Color(0xFF174B59)],
+              onTap: widget.onOpenFriends,
             )),
           ]),
           if (_firstFlightState == 'READY_TO_LAUNCH') ...[
@@ -1551,12 +1550,6 @@ class MorePage extends StatelessWidget {
             icon: Icons.public_rounded, color: Color(0xFF36CFFF),
             title: 'Atlas mundial', subtitle: 'Explora países e rotas dos voos',
             destination: SkyAtlasScreen(),
-          ),
-          const SizedBox(height: 9),
-          const _MoreEntry(
-            icon: Icons.quiz_rounded, color: Color(0xFFAC80FF),
-            title: 'Quiz do mundo', subtitle: 'Testa os teus conhecimentos e ganha XP',
-            destination: QuizScreen(),
           ),
           const SizedBox(height: 9),
           const _MoreEntry(
@@ -4888,7 +4881,7 @@ class _OpenSkyPageState extends State<OpenSkyPage> {
             const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               PlaneText('Explorar', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, letterSpacing: -0.7)),
               SizedBox(height: 3),
-              PlaneText('Descobre mensagens, ideias e culturas de todo o mundo.', style: TextStyle(color: Colors.white60, fontSize: 12)),
+              PlaneText('Descobre mensagens e perspetivas de todo o mundo.', style: TextStyle(color: Colors.white60, fontSize: 12)),
             ])),
             IconButton(
               tooltip: PaperPlaneLocale.translate('Caixa de entrada'),
@@ -4933,7 +4926,7 @@ class _OpenSkyPageState extends State<OpenSkyPage> {
                   const Spacer(),
                   const PlaneText('O mundo\nà distância\nde um avião.', style: TextStyle(color: Colors.white, fontSize: 22, height: 1.0, fontWeight: FontWeight.w900)),
                   const SizedBox(height: 7),
-                  const PlaneText('Partilha uma ideia e descobre pessoas em todo o mundo.', style: TextStyle(color: Colors.white70, fontSize: 9, height: 1.35)),
+                  const PlaneText('Partilha uma mensagem e conhece pessoas em todo o mundo.', style: TextStyle(color: Colors.white70, fontSize: 9, height: 1.35)),
                   const SizedBox(height: 10),
                   SizedBox(
                     height: 34,
@@ -5467,12 +5460,6 @@ class _ProfilePageState extends State<ProfilePage> {
               title: 'Atlas do Céu',
               subtitle: 'Países ligados às tuas cartas e modelos utilizados',
               onTap: () => ppPush(context, const SkyAtlasScreen()),
-            ),
-            _ProfileLink(
-              icon: Icons.quiz_rounded,
-              title: 'Quiz offline',
-              subtitle: 'Geografia, natureza e cultura',
-              onTap: () => ppPush(context, const QuizScreen()),
             ),
             const SectionTitle('Conta e preferências'),
             _ProfileLink(icon: Icons.manage_accounts_outlined, title: 'A minha conta', subtitle: 'Google · Email e palavra-passe', onTap: () => ppPush(context, AccountScreen(onAuthenticated: (_) => Navigator.of(context).pop()))),
@@ -6135,11 +6122,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _loadingLanguage = true;
 
   static const Map<String, String> _languageNames = {
-    'pt': 'Português',
-    'en': 'English',
-    'es': 'Español',
-    'fr': 'Français',
-    'de': 'Deutsch',
+    'af': 'Afrikaans', 'ar': 'العربية', 'az': 'Azərbaycanca', 'bn': 'বাংলা',
+    'bs': 'Bosanski', 'bg': 'Български', 'ca': 'Català', 'cs': 'Čeština',
+    'cy': 'Cymraeg', 'da': 'Dansk', 'de': 'Deutsch', 'el': 'Ελληνικά',
+    'en': 'English', 'es': 'Español', 'et': 'Eesti', 'fa': 'فارسی',
+    'fi': 'Suomi', 'fr': 'Français', 'ga': 'Gaeilge', 'gl': 'Galego',
+    'gu': 'ગુજરાતી', 'he': 'עברית', 'hi': 'हिन्दी', 'hr': 'Hrvatski',
+    'hu': 'Magyar', 'id': 'Bahasa Indonesia', 'is': 'Íslenska',
+    'it': 'Italiano', 'ja': '日本語', 'jv': 'Basa Jawa', 'ka': 'ქართული',
+    'kk': 'Қазақша', 'km': 'ខ្មែរ', 'kn': 'ಕನ್ನಡ', 'ko': '한국어',
+    'lo': 'ລາວ', 'lt': 'Lietuvių', 'lv': 'Latviešu', 'mk': 'Македонски',
+    'ml': 'മലയാളം', 'mn': 'Монгол', 'mr': 'मराठी', 'ms': 'Bahasa Melayu',
+    'my': 'မြန်မာ', 'ne': 'नेपाली', 'nl': 'Nederlands', 'no': 'Norsk',
+    'pa': 'ਪੰਜਾਬੀ', 'pl': 'Polski', 'ps': 'پښتو', 'pt': 'Português',
+    'ro': 'Română', 'ru': 'Русский', 'si': 'සිංහල', 'sk': 'Slovenčina',
+    'sl': 'Slovenščina', 'sq': 'Shqip', 'sr': 'Српски', 'sv': 'Svenska',
+    'sw': 'Kiswahili', 'ta': 'தமிழ்', 'th': 'ไทย', 'tl': 'Filipino',
+    'tr': 'Türkçe', 'uk': 'Українська', 'ur': 'اردو', 'uz': 'Oʻzbekcha',
+    'vi': 'Tiếng Việt', 'xh': 'isiXhosa', 'yo': 'Yorùbá', 'zh': '中文',
+    'zu': 'isiZulu',
   };
 
   @override
