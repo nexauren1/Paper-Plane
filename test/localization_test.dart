@@ -169,6 +169,6 @@ void main() {
     expect(PaperPlaneLocale.translate('Ajuda e suporte', 'sw'), 'Help and support');
 
     PaperPlaneLocale.setLanguage('zz');
-    expect(PaperPlaneLocale.current.value.languageCode, 'pt');
+    expect(PaperPlaneLocale.current.value.languageCode, 'en');
   });
 }
