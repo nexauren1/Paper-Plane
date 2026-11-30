@@ -4588,6 +4588,8 @@ class _OpenSkyPageState extends State<OpenSkyPage> {
   String? _selectedCountry;
   String _feedMode = 'FOR_YOU';
   final Set<String> _likingIds = <String>{};
+  final Map<String, String> _translatedPublicMessages = <String, String>{};
+  final Set<String> _translatingPublicMessages = <String>{};
 
   @override
   void initState() {
@@ -4632,6 +4634,40 @@ class _OpenSkyPageState extends State<OpenSkyPage> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: PlaneText(message)));
     } finally {
       _likingIds.remove(id);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _togglePublicTranslation(Map<String, dynamic> message) async {
+    final id = message['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+    if (_translatedPublicMessages.containsKey(id)) {
+      setState(() => _translatedPublicMessages.remove(id));
+      return;
+    }
+    if (!_translatingPublicMessages.add(id)) return;
+    setState(() {});
+    try {
+      final result = await PaperPlaneApi.instance.translatePlane(
+        id,
+        PaperPlaneLocale.current.value.languageCode,
+      );
+      final translated = result['text']?.toString() ?? '';
+      if (translated.isEmpty) throw const PaperPlaneApiException(
+        'TRANSLATION_UNAVAILABLE', 'A tradução não está disponível neste momento.',
+      );
+      if (!mounted) return;
+      setState(() => _translatedPublicMessages[id] = translated);
+    } catch (error) {
+      if (!mounted) return;
+      final messageText = error is PaperPlaneApiException
+          ? error.message
+          : 'Não foi possível traduzir esta publicação.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: PlaneText(messageText), behavior: SnackBarBehavior.floating),
+      );
+    } finally {
+      _translatingPublicMessages.remove(id);
       if (mounted) setState(() {});
     }
   }
@@ -5108,10 +5144,40 @@ class _OpenSkyPageState extends State<OpenSkyPage> {
                           Padding(
                             padding: const EdgeInsets.only(right: 34),
                             child: PlaneText(
-                              message['message_text']?.toString() ?? '',
+                              _translatedPublicMessages[message['id']?.toString() ?? ''] ??
+                                  message['message_text']?.toString() ?? '',
                               style: const TextStyle(fontSize: 14, height: 1.5, fontWeight: FontWeight.w600),
                             ),
                           ),
+                          if ((message['message_language_tag'] ?? message['message_language'] ?? 'pt')
+                                  .toString().split('-').first != PaperPlaneLocale.current.value.languageCode) ...[
+                            const SizedBox(height: 4),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: _translatingPublicMessages.contains(message['id']?.toString())
+                                    ? null
+                                    : () => _togglePublicTranslation(message),
+                                icon: _translatingPublicMessages.contains(message['id']?.toString())
+                                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                                    : const Icon(Icons.translate_rounded, size: 15),
+                                label: PlaneText(
+                                  _translatingPublicMessages.contains(message['id']?.toString())
+                                      ? 'A traduzir…'
+                                      : _translatedPublicMessages.containsKey(message['id']?.toString())
+                                          ? 'Ver original'
+                                          : 'Traduzir',
+                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                                ),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: ppBlueLight,
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                ),
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 10),
                           Container(
                             width: 54,
