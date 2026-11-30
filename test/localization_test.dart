@@ -141,6 +141,19 @@ void main() {
     );
   });
 
+  test('loads fixed UI strings on demand for languages beyond the manual catalogue', () async {
+    PaperPlaneLocale.machineTranslationLoader = (texts, language) async {
+      expect(language, 'sw');
+      return texts.map((value) => 'SW: $value').toList(growable: false);
+    };
+    PaperPlaneLocale.setLanguage('sw');
+    expect(PaperPlaneLocale.translate('Ajuda e suporte', 'sw'), 'Help and support');
+
+    await Future<void>.delayed(const Duration(milliseconds: 450));
+    expect(PaperPlaneLocale.translate('Ajuda e suporte', 'sw'), 'SW: Ajuda e suporte');
+    PaperPlaneLocale.machineTranslationLoader = null;
+  });
+
   test('normalizes region-specific codes and accepts additional translation languages', () {
     PaperPlaneLocale.setLanguage('de-DE');
     expect(PaperPlaneLocale.current.value.languageCode, 'de');
