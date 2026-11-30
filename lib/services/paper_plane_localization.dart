@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+
+import 'paper_plane_api.dart';
 
 /// Locale used by the customer-facing Paper Plane application.
 /// The Admin app remains independent and is intentionally not changed here.
@@ -26,6 +30,96 @@ class PaperPlaneLocale {
   }
 
   static final ValueNotifier<Locale> current = ValueNotifier<Locale>(_deviceLocale());
+  static final ValueNotifier<int> machineTranslationRevision = ValueNotifier<int>(0);
+
+  static final Map<String, Map<String, String>> _machineTranslations =
+      <String, Map<String, String>>{};
+  static final Map<String, Set<String>> _pendingMachineTranslations =
+      <String, Set<String>>{};
+  static final Map<String, DateTime> _translationRetryAfter = <String, DateTime>{};
+  static Timer? _translationTimer;
+  static bool _translationRequestRunning = false;
+
+  static void _queueMachineTranslation(String source, String language) {
+    if (source.trim().isEmpty || source.length > 1000 ||
+        !supportedLanguages.contains(language)) return;
+    if (_machineTranslations[language]?.containsKey(source) == true) return;
+    final retryAfter = _translationRetryAfter[language];
+    if (retryAfter != null && DateTime.now().isBefore(retryAfter)) return;
+
+    _pendingMachineTranslations.putIfAbsent(language, () => <String>{}).add(source);
+    if (_translationTimer == null && !_translationRequestRunning) {
+      _translationTimer = Timer(
+        const Duration(milliseconds: 280),
+        () => unawaited(_flushMachineTranslations()),
+      );
+    }
+  }
+
+  static Future<void> _flushMachineTranslations() async {
+    _translationTimer = null;
+    if (_translationRequestRunning || _pendingMachineTranslations.isEmpty) return;
+
+    final now = DateTime.now();
+    String? language;
+    for (final code in _pendingMachineTranslations.keys) {
+      final retryAfter = _translationRetryAfter[code];
+      if (retryAfter == null || !now.isBefore(retryAfter)) {
+        language = code;
+        break;
+      }
+    }
+    if (language == null) {
+      final retryTimes = _pendingMachineTranslations.keys
+          .map((code) => _translationRetryAfter[code])
+          .whereType<DateTime>()
+          .toList();
+      if (retryTimes.isNotEmpty) {
+        final next = retryTimes.reduce((a, b) => a.isBefore(b) ? a : b);
+        final delay = next.difference(now);
+        _translationTimer = Timer(
+          delay.isNegative ? Duration.zero : delay,
+          () => unawaited(_flushMachineTranslations()),
+        );
+      }
+      return;
+    }
+
+    final pending = _pendingMachineTranslations[language]!;
+    final batch = <String>[];
+    var characters = 0;
+    for (final source in pending) {
+      if (batch.length >= 40 || characters + source.length > 12000) break;
+      batch.add(source);
+      characters += source.length;
+    }
+    if (batch.isEmpty) return;
+
+    pending.removeAll(batch);
+    if (pending.isEmpty) _pendingMachineTranslations.remove(language);
+    _translationRequestRunning = true;
+    try {
+      final translated = await PaperPlaneApi.instance.translateInterfaceTexts(batch, language);
+      final cache = _machineTranslations.putIfAbsent(language, () => <String, String>{});
+      for (var index = 0; index < batch.length; index++) {
+        final value = translated[index].trim();
+        if (value.isNotEmpty) cache[batch[index]] = value;
+      }
+      _translationRetryAfter.remove(language);
+      machineTranslationRevision.value++;
+    } catch (error) {
+      _pendingMachineTranslations.putIfAbsent(language, () => <String>{}).addAll(batch);
+      _translationRetryAfter[language] = DateTime.now().add(const Duration(seconds: 25));
+    } finally {
+      _translationRequestRunning = false;
+      if (_pendingMachineTranslations.isNotEmpty && _translationTimer == null) {
+        _translationTimer = Timer(
+          const Duration(milliseconds: 450),
+          () => unawaited(_flushMachineTranslations()),
+        );
+      }
+    }
+  }
 
   static void setLanguage(String? language) {
     final code = (language ?? '').toLowerCase().split('-').first;
@@ -39,14 +133,19 @@ class PaperPlaneLocale {
 
   static String translate(String source, [String? language]) {
     final requestedCode = language ?? current.value.languageCode;
-    // The full content-translation catalogue is larger than the hand-translated
-    // launch UI dictionary. Until a locale has its own UI copy, use English
-    // consistently rather than mixing untranslated Portuguese labels.
-    final code = const {'pt', 'en', 'es', 'fr', 'de'}.contains(requestedCode)
-        ? requestedCode
-        : 'en';
+    const manuallyTranslatedLanguages = {'pt', 'en', 'es', 'fr', 'de'};
+    final isManualLanguage = manuallyTranslatedLanguages.contains(requestedCode);
+    // Dynamic values and untranslated system labels use English as a safe
+    // fallback, while fixed catalogue entries are translated on demand.
+    final code = isManualLanguage ? requestedCode : 'en';
     final values = _translations[source];
     if (values != null) {
+      if (!isManualLanguage) {
+        final machineTranslation = _machineTranslations[requestedCode]?[source];
+        if (machineTranslation != null) return machineTranslation;
+        _queueMachineTranslation(source, requestedCode);
+        return values[0];
+      }
       final index = const {'en': 0, 'es': 1, 'fr': 2, 'de': 3}[code];
       return index == null ? source : values[index];
     }
@@ -1584,42 +1683,45 @@ class PlaneText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Use the app's selected locale directly. Non-manually-localized UI
-    // strings consistently fall back to English instead of the device locale.
-    final language = PaperPlaneLocale.current.value.languageCode;
-    if (textSpan != null) {
-      return Text.rich(
-        _translateSpan(textSpan!, language),
-        style: style,
-        strutStyle: strutStyle,
-        textAlign: textAlign,
-        textDirection: textDirection,
-        locale: locale,
-        softWrap: softWrap,
-        overflow: overflow,
-        textScaler: textScaler,
-        maxLines: maxLines,
-        semanticsLabel: semanticsLabel,
-        textWidthBasis: textWidthBasis,
-        textHeightBehavior: textHeightBehavior,
-        selectionColor: selectionColor,
-      );
-    }
-    return Text(
-      PaperPlaneLocale.translate(data ?? '', language),
-      style: style,
-      strutStyle: strutStyle,
-      textAlign: textAlign,
-      textDirection: textDirection,
-      locale: locale,
-      softWrap: softWrap,
-      overflow: overflow,
-      textScaler: textScaler,
-      maxLines: maxLines,
-      semanticsLabel: semanticsLabel,
-      textWidthBasis: textWidthBasis,
-      textHeightBehavior: textHeightBehavior,
-      selectionColor: selectionColor,
+    return ValueListenableBuilder<int>(
+      valueListenable: PaperPlaneLocale.machineTranslationRevision,
+      builder: (context, revision, _) {
+        final language = PaperPlaneLocale.current.value.languageCode;
+        if (textSpan != null) {
+          return Text.rich(
+            _translateSpan(textSpan!, language),
+            style: style,
+            strutStyle: strutStyle,
+            textAlign: textAlign,
+            textDirection: textDirection,
+            locale: locale,
+            softWrap: softWrap,
+            overflow: overflow,
+            textScaler: textScaler,
+            maxLines: maxLines,
+            semanticsLabel: semanticsLabel,
+            textWidthBasis: textWidthBasis,
+            textHeightBehavior: textHeightBehavior,
+            selectionColor: selectionColor,
+          );
+        }
+        return Text(
+          PaperPlaneLocale.translate(data ?? '', language),
+          style: style,
+          strutStyle: strutStyle,
+          textAlign: textAlign,
+          textDirection: textDirection,
+          locale: locale,
+          softWrap: softWrap,
+          overflow: overflow,
+          textScaler: textScaler,
+          maxLines: maxLines,
+          semanticsLabel: semanticsLabel,
+          textWidthBasis: textWidthBasis,
+          textHeightBehavior: textHeightBehavior,
+          selectionColor: selectionColor,
+        );
+      },
     );
   }
 }
