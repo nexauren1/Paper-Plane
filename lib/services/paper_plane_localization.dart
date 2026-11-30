@@ -6,12 +6,18 @@ class PaperPlaneLocale {
   PaperPlaneLocale._();
 
   static const supportedLanguages = <String>{
-    'af', 'ar', 'az', 'bn', 'bs', 'bg', 'ca', 'cs', 'cy', 'da', 'de', 'el',
-    'en', 'es', 'et', 'fa', 'fi', 'fr', 'ga', 'gl', 'gu', 'he', 'hi', 'hr',
-    'hu', 'id', 'is', 'it', 'ja', 'jv', 'ka', 'kk', 'km', 'kn', 'ko', 'lo',
-    'lt', 'lv', 'mk', 'ml', 'mn', 'mr', 'ms', 'my', 'ne', 'nl', 'no', 'pa',
-    'pl', 'ps', 'pt', 'ro', 'ru', 'si', 'sk', 'sl', 'sq', 'sr', 'sv', 'sw',
-    'ta', 'th', 'tl', 'tr', 'uk', 'ur', 'uz', 'vi', 'xh', 'yo', 'zh', 'zu',
+    'af', 'am', 'ar', 'ast', 'az', 'ba', 'be', 'bn', 'br', 'bs', 'bg',
+    'ca', 'ceb', 'cs', 'cy', 'da', 'de', 'el',
+    'en', 'es', 'et', 'fa', 'ff', 'fi', 'fr', 'fy', 'ga', 'gd', 'gl', 'gu',
+    'ha', 'he', 'hi', 'hr', 'ht',
+    'hu', 'hy', 'id', 'ig', 'ilo', 'is', 'it', 'ja', 'jv', 'ka', 'kk', 'km',
+    'kn', 'ko', 'lb', 'lg', 'ln', 'lo',
+    'lt', 'lv', 'mk', 'mg', 'ml', 'mn', 'mr', 'ms', 'my', 'ne', 'nl', 'no',
+    'ns', 'oc', 'or', 'pa',
+    'pl', 'ps', 'pt', 'ro', 'ru', 'sd', 'si', 'sk', 'sl', 'so', 'sq', 'sr',
+    'ss', 'su', 'sv', 'sw',
+    'ta', 'th', 'tl', 'tn', 'tr', 'uk', 'ur', 'uz', 'vi', 'wo', 'xh', 'yi',
+    'yo', 'zh', 'zu',
   };
 
   static Locale _deviceLocale() {
