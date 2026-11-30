@@ -3181,12 +3181,17 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
               CASE WHEN r.sender_uid = ? THEN 1 ELSE 0 END AS is_own
        FROM public_replies r
        JOIN users u ON u.uid = r.sender_uid
-       WHERE r.airplane_id = ? AND (r.moderation_state = 'SAFE' OR r.sender_uid = ?)
-         AND NOT EXISTS (
-           SELECT 1 FROM blocks b
-           WHERE (b.blocker_uid = ? AND b.blocked_uid = r.sender_uid)
-              OR (b.blocker_uid = r.sender_uid AND b.blocked_uid = ?)
+       WHERE r.airplane_id = ? AND (
+         (r.sender_uid = ? AND r.moderation_state IN ('PENDING', 'REVIEW', 'UNSAFE'))
+         OR (
+           r.moderation_state = 'SAFE'
+           AND NOT EXISTS (
+             SELECT 1 FROM blocks b
+             WHERE (b.blocker_uid = ? AND b.blocked_uid = r.sender_uid)
+                OR (b.blocker_uid = r.sender_uid AND b.blocked_uid = ?)
+           )
          )
+       )
        ORDER BY r.created_at ASC, r.id ASC
        LIMIT 51 OFFSET ?`,
     ).bind(uid, publicRepliesMatch[1], uid, uid, uid, page * 50).all();
