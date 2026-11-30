@@ -6315,7 +6315,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const PlaneText('Idioma da aplicação', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
             const SizedBox(height: 6),
             const PlaneText(
-              'A tradução de mensagens e publicações está disponível em mais de 60 idiomas. A interface tem Português, Inglês, Espanhol, Francês e Alemão; nas restantes línguas usa Inglês.',
+              'A aplicação pode traduzir a interface, as mensagens e as publicações em até 100 idiomas suportados.',
               style: TextStyle(color: Colors.white60, fontSize: 12),
             ),
             const SizedBox(height: 10),
