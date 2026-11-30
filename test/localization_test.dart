@@ -155,10 +155,11 @@ void main() {
     };
     try {
       PaperPlaneLocale.setLanguage('sw');
-      expect(PaperPlaneLocale.translate('Ajuda e suporte', 'sw'), 'Help and support');
+      const source = 'A resposta está retida para revisão de segurança.';
+      expect(PaperPlaneLocale.translate(source, 'sw'), 'This reply is held for a safety review.');
 
       await Future<void>.delayed(const Duration(milliseconds: 450));
-      expect(PaperPlaneLocale.translate('Ajuda e suporte', 'sw'), 'SW: Ajuda e suporte');
+      expect(PaperPlaneLocale.translate(source, 'sw'), 'SW: ' + source);
     } finally {
       PaperPlaneLocale.machineTranslationLoader = null;
     }
