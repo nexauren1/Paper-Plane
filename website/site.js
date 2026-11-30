@@ -25,7 +25,7 @@
     sl: "Slovenščina", so: "Soomaali",
     sq: "Shqip", sr: "Српски", ss: "siSwati", su: "Basa Sunda",
     sv: "Svenska", sw: "Kiswahili",
-    ta: "தமிழ்", th: "ไทย", tl: "Filipino", tr: "Türkçe",
+    ta: "தமிழ்", th: "ไทย", tl: "Filipino", tn: "Setswana", tr: "Türkçe",
     uk: "Українська", ur: "اردو", uz: "Oʻzbekcha", vi: "Tiếng Việt",
     wo: "Wolof", xh: "isiXhosa", yi: "ייִדיש", yo: "Yorùbá",
     zh: "中文", zu: "isiZulu"
