@@ -124,7 +124,7 @@ void main() {
     final deviceCode = WidgetsBinding.instance.platformDispatcher.locale.languageCode;
     final expected = PaperPlaneLocale.supportedLanguages.contains(deviceCode)
         ? deviceCode
-        : 'pt';
+        : 'en';
     expect(PaperPlaneLocale.current.value.languageCode, expected);
   });
 
