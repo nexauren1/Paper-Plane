@@ -141,11 +141,19 @@ void main() {
     );
   });
 
-  test('normalizes region-specific language codes and falls back safely', () {
+  test('normalizes region-specific codes and accepts additional translation languages', () {
     PaperPlaneLocale.setLanguage('de-DE');
     expect(PaperPlaneLocale.current.value.languageCode, 'de');
 
     PaperPlaneLocale.setLanguage('ja');
+    expect(PaperPlaneLocale.current.value.languageCode, 'ja');
+    expect(PaperPlaneLocale.translate('Ajuda e suporte', 'ja'), 'Help and support');
+
+    PaperPlaneLocale.setLanguage('sw');
+    expect(PaperPlaneLocale.current.value.languageCode, 'sw');
+    expect(PaperPlaneLocale.translate('Ajuda e suporte', 'sw'), 'Help and support');
+
+    PaperPlaneLocale.setLanguage('zz');
     expect(PaperPlaneLocale.current.value.languageCode, 'pt');
   });
 }
