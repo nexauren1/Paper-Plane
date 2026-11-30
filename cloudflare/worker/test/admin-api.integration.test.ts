@@ -244,7 +244,11 @@ describe("Paper Plane Admin API integration", () => {
     });
 
     try {
-      const queuedReply = await api("sky-reader", "POST", "/v1/open-sky/open-sky-public/replies", {
+      await seedPlane("pending-reply-plane", "sky-author", "PUBLIC", "DELIVERED", "SAFE");
+      await DB.prepare("INSERT INTO public_sky(airplane_id) VALUES (?)")
+        .bind("pending-reply-plane").run();
+
+      const queuedReply = await api("sky-reader", "POST", "/v1/open-sky/pending-reply-plane/replies", {
         message: "Resposta de teste enquanto a verificação está indisponível.",
       });
       expect(queuedReply.status).toBe(202);
@@ -255,14 +259,9 @@ describe("Paper Plane Admin API integration", () => {
       ).bind(queuedReply.data.id).first<{ moderation_state: string }>();
       expect(storedReply?.moderation_state).toBe("PENDING");
 
-      const senderReplies = await api("sky-reader", "GET", "/v1/open-sky/open-sky-public/replies");
-      console.log("[pending-reply-read-debug]", {
-        replyId: queuedReply.data.id,
-        status: senderReplies.status,
-        data: senderReplies.data,
-      });
+      const senderReplies = await api("sky-reader", "GET", "/v1/open-sky/pending-reply-plane/replies");
       expect(senderReplies.data.items.some((item: any) => item.id === queuedReply.data.id)).toBe(true);
-      const otherPilotReplies = await api("pilot-test", "GET", "/v1/open-sky/open-sky-public/replies");
+      const otherPilotReplies = await api("pilot-test", "GET", "/v1/open-sky/pending-reply-plane/replies");
       expect(otherPilotReplies.data.items.some((item: any) => item.id === queuedReply.data.id)).toBe(false);
 
       await DB.prepare("UPDATE users SET pilot_handle = ? WHERE uid = ?")
