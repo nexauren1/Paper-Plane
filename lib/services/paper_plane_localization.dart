@@ -1724,7 +1724,7 @@ class PlaneText extends StatelessWidget {
     return ValueListenableBuilder<int>(
       valueListenable: PaperPlaneLocale.machineTranslationRevision,
       builder: (context, revision, _) {
-        final language = PaperPlaneLocale.current.value.languageCode;
+        final language = Localizations.localeOf(context).languageCode;
         if (textSpan != null) {
           return Text.rich(
             _translateSpan(textSpan!, language),
