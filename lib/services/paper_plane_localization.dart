@@ -247,6 +247,18 @@ class PaperPlaneLocale {
   }
 
   static const Map<String, List<String>> _translations = {
+    'A verificar · só tu vês esta mensagem por enquanto.': [
+      'Checking · only you can see this message for now.',
+      'Comprobando · por ahora solo tú puedes ver este mensaje.',
+      'Vérification · toi seul peux voir ce message pour le moment.',
+      'Wird geprüft · vorerst kannst nur du diese Nachricht sehen.',
+    ],
+    'Esta mensagem não foi entregue por motivos de segurança.': [
+      'This message was not delivered for safety reasons.',
+      'Este mensaje no se entregó por motivos de seguridad.',
+      'Ce message n’a pas été livré pour des raisons de sécurité.',
+      'Diese Nachricht wurde aus Sicherheitsgründen nicht zugestellt.',
+    ],
     'Abrir Chat': ['Open Chat', 'Abrir Chat', 'Ouvrir le Chat', 'Chat öffnen'],
     'Ver voo': ['View flight', 'Ver vuelo', 'Voir le vol', 'Flug ansehen'],
     'Início': ['Home', 'Inicio', 'Accueil', 'Startseite'],
