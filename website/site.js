@@ -158,6 +158,8 @@
       if (status) status.textContent = "";
     } catch (error) {
       console.warn("Paper Plane website translation unavailable:", error);
+      // Avoid a half-translated page when a later batch fails.
+      for (const target of sourceTargets) target.write(target.original);
       if (status) status.textContent = "A tradução não está disponível agora. O texto original foi mantido.";
     } finally {
       busy = false;
