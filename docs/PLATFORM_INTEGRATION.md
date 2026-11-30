@@ -31,17 +31,17 @@ This branch prepares the production architecture without committing private cred
 - Matching only considers active users in the same self-declared age group. Blocks apply in both directions; this is cohort separation, not proof of age.
 - Unread delivered letters expire after 24 hours. Once opened, the retention window changes to 48 hours.
 - A reply must be allowed by the original sender.
-- Open Sky supports up to five public replies.
+- Open Sky public replies are not capped per publication; the rolling per-account hourly anti-spam limit remains active.
 - Reports, blocks, and administrative actions are stored in D1. Admin-only endpoints can list open reports, dismiss/action reports, and suspend accounts. Admin access uses the Worker secret ADMIN_UIDS.
 - Moderation review endpoints are restricted to Firebase UIDs listed in the Worker secret ADMIN_UIDS.
 
 ### Message safety and AI translation
 
-- The Worker uses Cloudflare Workers AI model `@cf/meta/llama-guard-3-8b` for first-pass screening of airplanes and public replies. Flagged items are not shown in Open Sky or delivered as normal content; they remain in the Admin human-review queue until an authorized operator approves or rejects them.
-- Private Chat messages are screened before storage; messages that are not classified SAFE are not sent. If the model is unavailable or returns an invalid response, the Worker fails closed rather than publishing unverified content.
+- The Worker uses Cloudflare Workers AI model `@cf/meta/llama-guard-3-8b` for asynchronous first-pass screening of airplanes, public replies and direct Chat. The content is persisted and acknowledged to the sender immediately with a pending state. Pending items are visible only to their sender; they are not delivered to recipients or shown in the public feed until the safety check approves them.
+- When the model is unavailable or returns an invalid response, content remains pending and is retried by background processing. Messages are not silently published without a completed check; uncertain or unsafe content stays hidden for review/removal.
 - This classifier can make mistakes and is not a guarantee of safety. It does not replace trained moderators, live response coverage, escalation procedures or effective reporting.
 - Reporting, blocking, same-age-cohort matching and rolling hourly anti-spam controls are also active server-side safeguards; none proves a user's identity or declared age.
-- Workers AI uses `@cf/meta/m2m100-1.2b` for translation. Incoming airplanes are translated when opened if the recipient's preferred language differs from the source. Chat and Chama bubbles can be translated on demand; original text remains available and translated results are cached in D1. Translation failure never blocks sending or delivery.
+- Workers AI uses `@cf/meta/m2m100-1.2b` for translation across 100 supported languages. Incoming airplanes, direct Chat/Chama messages and Open Sky public posts can be translated on demand with original-text switching. Fixed interface labels are machine-translated on demand for supported languages beyond the five manually translated launch locales. Original user content is not submitted by the fixed-interface translation path; translation results are cached in D1. Translation failure never blocks sending or delivery.
 - The account screen now provides authenticated JSON data export and a reauthentication-protected account deletion flow. The Worker deletes associated user data and retains only a one-way SHA-256 UID tombstone; the client then requests deletion of the Firebase Authentication identity.
 
 ## Self-declared age groups and child safety
