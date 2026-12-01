@@ -3199,12 +3199,13 @@ class _FlightScreenState extends State<FlightScreen> {
   Timer? _poller;
   Timer? _ticker;
   bool _openingChama = false;
+  bool _refreshing = false;
 
   @override
   void initState() {
     super.initState();
     _refresh();
-    _poller = Timer.periodic(const Duration(seconds: 4), (_) => _refresh());
+    _poller = Timer.periodic(const Duration(seconds: 12), (_) => _refresh());
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && _flight != null) setState(() {});
     });
@@ -3279,6 +3280,8 @@ class _FlightScreenState extends State<FlightScreen> {
   }
 
   Future<void> _refresh() async {
+    if (_refreshing) return;
+    _refreshing = true;
     try {
       final response = await PaperPlaneApi.instance.getAirplaneFlight(widget.airplaneId);
       if (!mounted) return;
@@ -3313,6 +3316,8 @@ class _FlightScreenState extends State<FlightScreen> {
         _error = error is PaperPlaneApiException ? error.message : 'Não foi possível atualizar o voo pela internet.';
         _loading = false;
       });
+    } finally {
+      _refreshing = false;
     }
   }
 
