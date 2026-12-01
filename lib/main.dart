@@ -3475,6 +3475,29 @@ class _FlightScreenState extends State<FlightScreen> {
                     style: const TextStyle(color: ppGoldBright, fontSize: 11, fontWeight: FontWeight.w800),
                   ),
                 ],
+                if (matchingInfo != null && eligibleRecipients == 0) ...[
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => ChatHubScreen(
+                            onExplore: () => Navigator.of(context).pop(),
+                          ),
+                        ));
+                      },
+                      icon: const Icon(Icons.group_add_rounded, size: 18),
+                      label: const PlaneText('Convidar copilotos para o Paper Plane'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: ppBlueLight,
+                        side: BorderSide(color: ppBlueLight.withOpacity(0.42)),
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 const LinearProgressIndicator(color: ppGold, backgroundColor: Colors.white12),
               ]),
