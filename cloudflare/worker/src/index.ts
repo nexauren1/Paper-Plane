@@ -318,7 +318,7 @@ async function bootstrap(uid: string, env: Env) {
   if (existing) return existing;
   const pilotCode = `PP-${crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
   await env.DB.prepare(
-    "INSERT OR IGNORE INTO users (uid, pilot_code, pilot_name, profile_completed, push_enabled) VALUES (?, ?, 'Piloto', 0, 0)",
+    "INSERT OR IGNORE INTO users (uid, pilot_code, pilot_name, profile_completed, push_enabled, accept_random_mail) VALUES (?, ?, 'Piloto', 0, 0, 0)",
   ).bind(uid, pilotCode).run();
   return requireUser(uid, env);
 }
@@ -1584,7 +1584,14 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   if (method === "GET" && path === "/v1/admin/dashboard") {
     const [users, planes, reports, reviews, support, devices] = await Promise.all([
       env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'ACTIVE' THEN 1 ELSE 0 END) AS active, SUM(CASE WHEN status = 'SUSPENDED' THEN 1 ELSE 0 END) AS suspended FROM users").first(),
-      env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'DELIVERED' THEN 1 ELSE 0 END) AS delivered, SUM(CASE WHEN status IN ('QUEUED','FLYING') THEN 1 ELSE 0 END) AS in_flight FROM airplanes").first(),
+      env.DB.prepare(`SELECT COUNT(*) AS total,
+        SUM(CASE WHEN status = 'DELIVERED' THEN 1 ELSE 0 END) AS delivered,
+        SUM(CASE WHEN status = 'QUEUED' THEN 1 ELSE 0 END) AS queued,
+        SUM(CASE WHEN status = 'FLYING' THEN 1 ELSE 0 END) AS flying,
+        SUM(CASE WHEN status IN ('QUEUED','FLYING') THEN 1 ELSE 0 END) AS in_flight,
+        SUM(CASE WHEN status = 'QUEUED' AND created_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 minutes') THEN 1 ELSE 0 END) AS queued_over_10m,
+        (SELECT MIN(created_at) FROM airplanes WHERE status = 'QUEUED') AS oldest_queued_at
+        FROM airplanes`).first(),
       env.DB.prepare("SELECT COUNT(*) AS total FROM reports WHERE status IN ('OPEN','IN_REVIEW')").first(),
       env.DB.prepare("SELECT (SELECT COUNT(*) FROM airplanes WHERE status = 'HELD_REVIEW') + (SELECT COUNT(*) FROM public_replies WHERE moderation_state = 'REVIEW') AS total").first(),
       env.DB.prepare("SELECT COUNT(*) AS total FROM support_tickets WHERE status IN ('OPEN','IN_REVIEW')").first(),
@@ -1615,7 +1622,8 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     const targetUid = adminUserMatch[1];
     const user = await env.DB.prepare(
       `SELECT uid, pilot_code, pilot_name, pilot_handle, avatar_url, country_code,
-              declared_age_band, age_declaration_at, status, profile_completed, push_enabled, created_at, updated_at
+              declared_age_band, age_declaration_at, status, profile_completed, push_enabled,
+              accept_random_mail, created_at, updated_at
        FROM users WHERE uid = ? LIMIT 1`,
     ).bind(targetUid).first();
     if (!user) return json({ error: "USER_NOT_FOUND" }, 404);
@@ -1646,7 +1654,10 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     } else if (action === "disable_random") {
       await env.DB.prepare("UPDATE users SET accept_random_mail = 0, updated_at = ? WHERE uid = ?").bind(isoNow(), targetUid).run();
     } else if (action === "enable_random") {
-      await env.DB.prepare("UPDATE users SET accept_random_mail = 1, updated_at = ? WHERE uid = ? AND status = 'ACTIVE'").bind(isoNow(), targetUid).run();
+      return json({
+        error: "PILOT_CONSENT_REQUIRED",
+        message: "Only the pilot can enable random mail from the Safety settings.",
+      }, 409);
     } else {
       return json({ error: "INVALID_ACTION" }, 400);
     }
@@ -2408,6 +2419,30 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     });
   }
 
+  if (method === "POST" && path === "/v1/profile/preferences") {
+    const user = await requireUser(uid, env);
+    if (!user) return json({ error: "PILOT_NOT_INITIALIZED" }, 409);
+    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+    if (!body || typeof body.acceptRandomMail !== "boolean") {
+      return json({ error: "INVALID_PREFERENCE", message: "Choose whether to receive random paper planes." }, 400);
+    }
+    if (body.acceptRandomMail && user.status !== "ACTIVE") {
+      return json({ error: "ACCOUNT_INACTIVE", message: "An active account is required to receive random mail." }, 403);
+    }
+    if (body.acceptRandomMail && (
+      user.profile_completed !== 1 ||
+      !user.country_code ||
+      !["UNDER_18", "ADULT"].includes(user.declared_age_band)
+    )) {
+      return json({ error: "PROFILE_SETUP_REQUIRED", message: "Complete your pilot profile before enabling random mail." }, 409);
+    }
+    const acceptRandomMail = body.acceptRandomMail ? 1 : 0;
+    await env.DB.prepare(
+      "UPDATE users SET accept_random_mail = ?, updated_at = ? WHERE uid = ?",
+    ).bind(acceptRandomMail, isoNow(), uid).run();
+    return json({ ok: true, accept_random_mail: acceptRandomMail });
+  }
+
   if (method === "GET" && path === "/v1/atlas") {
     const rows = await env.DB.prepare(
       "SELECT id, status, flight_distance_km, route_json, plane_model, flight_started_at, flight_duration_seconds FROM airplanes WHERE (sender_uid = ? OR recipient_uid = ?) AND route_json IS NOT NULL ORDER BY CASE WHEN status = 'FLYING' THEN 0 WHEN status = 'QUEUED' THEN 1 ELSE 2 END, created_at DESC LIMIT 500",
@@ -2735,9 +2770,14 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   if (method === "GET" && path.startsWith("/v1/inbox/")) {
     const airplaneId = path.split("/").at(-1)!;
     const plane = await env.DB.prepare(
-      `SELECT a.* FROM inbox i JOIN airplanes a ON a.id = i.airplane_id
+      `SELECT a.*,
+              CASE WHEN EXISTS (
+                SELECT 1 FROM airplane_hearts h
+                WHERE h.airplane_id = a.id AND h.uid = ?
+              ) THEN 1 ELSE 0 END AS hearted_by_me
+       FROM inbox i JOIN airplanes a ON a.id = i.airplane_id
        WHERE i.recipient_uid = ? AND a.id = ? LIMIT 1`,
-    ).bind(uid, airplaneId).first<Record<string, unknown>>();
+    ).bind(uid, uid, airplaneId).first<Record<string, unknown>>();
     if (!plane) return json({ error: "NOT_FOUND" }, 404);
     if (plane.status === "DELIVERED") {
       const now = isoNow();

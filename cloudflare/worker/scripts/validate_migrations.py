@@ -17,6 +17,18 @@ def seed_user(uid: str):
 seed_user("pilot-a")
 seed_user("pilot-b")
 
+assert DB.execute(
+    "SELECT accept_random_mail FROM users WHERE uid = 'pilot-a'"
+).fetchone()[0] == 0, "New pilots must not receive random mail before opting in"
+
+# Existing accounts must be opted out by the consent migration until they choose otherwise.
+seed_user("legacy-random-mail")
+DB.execute("UPDATE users SET accept_random_mail = 1 WHERE uid = 'legacy-random-mail'")
+DB.executescript((ROOT / "migrations" / "0018_random_mail_opt_in.sql").read_text(encoding="utf-8"))
+assert DB.execute(
+    "SELECT accept_random_mail FROM users WHERE uid = 'legacy-random-mail'"
+).fetchone()[0] == 0, "Existing pilots must be opted out until they consent"
+
 # The photo column remains only as a nullable compatibility field; the application clears it.
 DB.execute("UPDATE users SET avatar_url = ? WHERE uid = 'pilot-a'", ("https://example.invalid/old-profile.png",))
 DB.executescript((ROOT / "migrations" / "0015_remove_profile_photos.sql").read_text(encoding="utf-8"))
@@ -28,8 +40,11 @@ assert DB.execute(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'daily_limits'"
 ).fetchone() is None, "The obsolete one-plane-per-day counter must be removed"
 
-user_columns = {row[1] for row in DB.execute("PRAGMA table_info(users)").fetchall()}
+user_info = DB.execute("PRAGMA table_info(users)").fetchall()
+user_columns = {row[1] for row in user_info}
 assert {"declared_age_band", "age_declaration_at", "preferred_language", "avatar_url", "avatar_file_id"}.issubset(user_columns), "Missing profile, language, or avatar fields"
+random_mail_default = next(row[4] for row in user_info if row[1] == "accept_random_mail")
+assert str(random_mail_default).strip("()'") == "0", "Random mail must be disabled by default"
 DB.execute("UPDATE users SET language = 'en' WHERE uid = 'pilot-a'")
 DB.execute("UPDATE users SET preferred_language = language WHERE language IN ('pt', 'en')")
 assert DB.execute("SELECT preferred_language FROM users WHERE uid = 'pilot-a'").fetchone()[0] == "en", "Legacy profile language was not preserved"
@@ -161,7 +176,7 @@ for uid, country, declared_band in [
     ("recipient-minor", "ZA", "UNDER_18"),
 ]:
     DB.execute(
-        "UPDATE users SET country_code = ?, profile_completed = 1, declared_age_band = ? WHERE uid = ?",
+        "UPDATE users SET country_code = ?, profile_completed = 1, declared_age_band = ?, accept_random_mail = 1 WHERE uid = ?",
         (country, declared_band, uid),
     )
 

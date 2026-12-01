@@ -467,7 +467,7 @@ class GoldButton extends StatelessWidget {
   });
 
   final String label;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final IconData? icon;
   final double height;
 
@@ -515,7 +515,7 @@ class GoldButton extends StatelessWidget {
 class SoftButton extends StatelessWidget {
   const SoftButton({super.key, required this.label, required this.onPressed, this.icon});
   final String label;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final IconData? icon;
 
   @override
@@ -570,18 +570,62 @@ class ScreenFrame extends StatelessWidget {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(7, 7, 13, 9),
-                child: Row(
-                  children: [
-                    IconButton(
-                      onPressed: () => Navigator.maybePop(context),
-                      icon: const Icon(Icons.arrow_back_ios_new_rounded, color: ppGoldBright, size: 20),
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xE51A3B65), Color(0xCC091A34)],
                     ),
-                    Expanded(
-                      child: PlaneText(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-                    ),
-                    SizedBox(width: 44, child: action ?? const SizedBox.shrink()),
-                  ],
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: ppBlueLight.withOpacity(0.22)),
+                    boxShadow: [
+                      BoxShadow(
+                        color: ppBlue.withOpacity(0.13),
+                        blurRadius: 20,
+                        offset: const Offset(0, 7),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: PaperPlaneLocale.translate('Voltar'),
+                        onPressed: () => Navigator.maybePop(context),
+                        icon: const Icon(Icons.arrow_back_ios_new_rounded, color: ppBlueLight, size: 19),
+                      ),
+                      Expanded(
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 260),
+                          switchInCurve: Curves.easeOutCubic,
+                          switchOutCurve: Curves.easeInCubic,
+                          transitionBuilder: (child, animation) => FadeTransition(
+                            opacity: animation,
+                            child: SlideTransition(
+                              position: Tween<Offset>(
+                                begin: const Offset(0, 0.12),
+                                end: Offset.zero,
+                              ).animate(animation),
+                              child: child,
+                            ),
+                          ),
+                          child: PlaneText(
+                            title,
+                            key: ValueKey<String>(title),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.1,
+                            ),
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: 44, child: action ?? const SizedBox.shrink()),
+                    ],
+                  ),
                 ),
               ),
               Expanded(child: child),
@@ -3199,12 +3243,13 @@ class _FlightScreenState extends State<FlightScreen> {
   Timer? _poller;
   Timer? _ticker;
   bool _openingChama = false;
+  bool _refreshing = false;
 
   @override
   void initState() {
     super.initState();
     _refresh();
-    _poller = Timer.periodic(const Duration(seconds: 4), (_) => _refresh());
+    _poller = Timer.periodic(const Duration(seconds: 12), (_) => _refresh());
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && _flight != null) setState(() {});
     });
@@ -3279,6 +3324,8 @@ class _FlightScreenState extends State<FlightScreen> {
   }
 
   Future<void> _refresh() async {
+    if (_refreshing) return;
+    _refreshing = true;
     try {
       final response = await PaperPlaneApi.instance.getAirplaneFlight(widget.airplaneId);
       if (!mounted) return;
@@ -3313,6 +3360,8 @@ class _FlightScreenState extends State<FlightScreen> {
         _error = error is PaperPlaneApiException ? error.message : 'Não foi possível atualizar o voo pela internet.';
         _loading = false;
       });
+    } finally {
+      _refreshing = false;
     }
   }
 
@@ -3468,6 +3517,29 @@ class _FlightScreenState extends State<FlightScreen> {
                   PlaneText(
                     '$eligibleRecipients destinatário(s) elegível(is) neste momento',
                     style: const TextStyle(color: ppGoldBright, fontSize: 11, fontWeight: FontWeight.w800),
+                  ),
+                ],
+                if (matchingInfo != null && eligibleRecipients == 0) ...[
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => ChatHubScreen(
+                            onExplore: () => Navigator.of(context).pop(),
+                          ),
+                        ));
+                      },
+                      icon: const Icon(Icons.group_add_rounded, size: 18),
+                      label: const PlaneText('Convidar copilotos para o Paper Plane'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: ppBlueLight,
+                        side: BorderSide(color: ppBlueLight.withOpacity(0.42)),
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+                      ),
+                    ),
                   ),
                 ],
                 const SizedBox(height: 10),
@@ -4420,6 +4492,13 @@ class _LetterScreenState extends State<LetterScreen> {
   bool _hearted = false;
 
   @override
+  void initState() {
+    super.initState();
+    final savedHeart = widget.airplane['hearted_by_me'];
+    _hearted = savedHeart == 1 || savedHeart == true;
+  }
+
+  @override
   void dispose() {
     _reply.dispose();
     super.dispose();
@@ -4566,10 +4645,19 @@ class _LetterScreenState extends State<LetterScreen> {
             const SizedBox(height: 10),
           ] else
             const GlassPanel(child: PlaneText('O remetente desativou as respostas para esta carta.', style: TextStyle(color: Colors.white70))),
-          SoftButton(
-            label: _hearted ? 'Coração enviado' : 'Enviar coração',
-            icon: _hearted ? Icons.favorite : Icons.favorite_border,
-            onPressed: _busy || _hearted ? () {} : _sendHeart,
+          TweenAnimationBuilder<double>(
+            tween: Tween<double>(begin: 1, end: _hearted ? 1.035 : 1),
+            duration: const Duration(milliseconds: 360),
+            curve: Curves.elasticOut,
+            builder: (context, scale, child) => Transform.scale(
+              scale: scale,
+              child: child,
+            ),
+            child: SoftButton(
+              label: _hearted ? 'Coração enviado' : 'Enviar coração',
+              icon: _hearted ? Icons.favorite : Icons.favorite_border,
+              onPressed: _busy || _hearted ? null : () { _sendHeart(); },
+            ),
           ),
           const SizedBox(height: 8),
           Center(child: TextButton.icon(onPressed: _report, icon: const Icon(Icons.shield_outlined, color: Colors.white54), label: const PlaneText('Denunciar mensagem', style: TextStyle(color: Colors.white54)))),
@@ -6288,8 +6376,105 @@ class _SettingsScreenState extends State<SettingsScreen> {
 }
 
 
-class SafetyScreen extends StatelessWidget {
+class SafetyScreen extends StatefulWidget {
   const SafetyScreen({super.key});
+
+  @override
+  State<SafetyScreen> createState() => _SafetyScreenState();
+}
+
+class _SafetyScreenState extends State<SafetyScreen> {
+  bool _loading = true;
+  bool _saving = false;
+  bool _acceptRandomMail = false;
+  String? _loadError;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPreference();
+  }
+
+  Future<void> _loadPreference() async {
+    try {
+      final result = await PaperPlaneApi.instance.getProfile();
+      final pilot = result['pilot'] as Map<String, dynamic>? ?? const {};
+      if (!mounted) return;
+      setState(() {
+        final value = pilot['accept_random_mail'];
+        _acceptRandomMail = value == 1 || value == true;
+        _loading = false;
+        _loadError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = error is PaperPlaneApiException
+            ? error.message
+            : 'Não foi possível carregar as definições de segurança.';
+      });
+    }
+  }
+
+  Future<void> _setRandomMail(bool enabled) async {
+    if (_saving) return;
+    if (enabled) {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: const Color(0xFF10213E),
+          title: const PlaneText('Ativar aviões aleatórios?'),
+          content: const PlaneText(
+            'Outros pilotos elegíveis poderão enviar-te cartas. A correspondência usa a faixa etária declarada no perfil, mas essa declaração não confirma a idade nem a identidade. Podes desligar esta opção a qualquer momento.',
+            style: TextStyle(color: Colors.white70, height: 1.45),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const PlaneText('Agora não'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              style: FilledButton.styleFrom(backgroundColor: ppBlue),
+              child: const PlaneText('Ativar receção'),
+            ),
+          ],
+        ),
+      );
+      if (accepted != true || !mounted) return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      final result = await PaperPlaneApi.instance.updateRandomMailPreference(enabled);
+      if (!mounted) return;
+      final saved = result['accept_random_mail'] == 1 ||
+          result['accept_random_mail'] == true;
+      setState(() {
+        _acceptRandomMail = saved;
+        _loadError = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: PlaneText(saved
+              ? 'Receção de aviões aleatórios ativada.'
+              : 'Receção de aviões aleatórios desativada.'),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: PlaneText(error is PaperPlaneApiException
+              ? error.message
+              : 'Não foi possível guardar esta definição.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -6297,8 +6482,8 @@ class SafetyScreen extends StatelessWidget {
       title: 'Segurança e privacidade',
       child: ListView(
         padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
-        children: const [
-          GlassPanel(
+        children: [
+          const GlassPanel(
             highlight: true,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Icon(Icons.shield_moon_outlined, color: ppGoldBright, size: 38),
@@ -6311,8 +6496,63 @@ class SafetyScreen extends StatelessWidget {
               ),
             ]),
           ),
-          SectionTitle('Controlos reais'),
+          const SizedBox(height: 12),
           GlassPanel(
+            highlight: true,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                const Icon(Icons.mark_email_unread_outlined, color: ppBlueLight, size: 26),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: PlaneText(
+                    'Receber aviões aleatórios',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900),
+                  ),
+                ),
+                if (_saving)
+                  const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: ppBlueLight),
+                  )
+                else if (_loading)
+                  const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: ppBlueLight),
+                  )
+                else
+                  Switch.adaptive(
+                    value: _acceptRandomMail,
+                    onChanged: _setRandomMail,
+                    activeColor: ppBlueLight,
+                  ),
+              ]),
+              const SizedBox(height: 6),
+              const PlaneText(
+                'Desligado por defeito. Quando ativares, poderás receber cartas de outros pilotos elegíveis. Podes voltar a desligar quando quiseres.',
+                style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.45),
+              ),
+              if (_loadError != null) ...[
+                const SizedBox(height: 10),
+                PlaneText(_loadError!, style: const TextStyle(color: Colors.orangeAccent, fontSize: 12)),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: _loading ? null : () {
+                      setState(() => _loading = true);
+                      _loadPreference();
+                    },
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const PlaneText('Tentar novamente'),
+                  ),
+                ),
+              ],
+            ]),
+          ),
+          const SizedBox(height: 14),
+          const SectionTitle('Controlos reais'),
+          const GlassPanel(
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Icon(Icons.flag_outlined, color: ppGoldBright),
               SizedBox(width: 12),
@@ -6323,8 +6563,8 @@ class SafetyScreen extends StatelessWidget {
               ])),
             ]),
           ),
-          SizedBox(height: 10),
-          GlassPanel(
+          const SizedBox(height: 10),
+          const GlassPanel(
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Icon(Icons.block_rounded, color: ppGoldBright),
               SizedBox(width: 12),
@@ -6335,8 +6575,8 @@ class SafetyScreen extends StatelessWidget {
               ])),
             ]),
           ),
-          SizedBox(height: 10),
-          GlassPanel(
+          const SizedBox(height: 10),
+          const GlassPanel(
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Icon(Icons.visibility_off_outlined, color: ppGoldBright),
               SizedBox(width: 12),
@@ -6347,8 +6587,8 @@ class SafetyScreen extends StatelessWidget {
               ])),
             ]),
           ),
-          SizedBox(height: 14),
-          PlaneText(
+          const SizedBox(height: 14),
+          const PlaneText(
             'Não partilhes morada, contactos, palavras-passe, escola ou outros dados pessoais com desconhecidos. Se uma carta te fizer sentir desconfortável, não respondas: denuncia e bloqueia.',
             textAlign: TextAlign.center,
             style: TextStyle(color: Colors.white54, fontSize: 11, height: 1.45),

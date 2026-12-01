@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -63,12 +64,12 @@ class PaperPlaneApi {
     Future<http.Response> sendWithToken(String token) async {
       final headers = {...baseHeaders, 'Authorization': 'Bearer $token'};
       if (method == 'POST') {
-        return _client.post(uri, headers: headers, body: jsonEncode(body ?? const {}));
+        return _client.post(uri, headers: headers, body: jsonEncode(body ?? const {})).timeout(const Duration(seconds: 30));
       }
       if (method == 'DELETE') {
-        return _client.delete(uri, headers: headers);
+        return _client.delete(uri, headers: headers).timeout(const Duration(seconds: 30));
       }
-      return _client.get(uri, headers: headers);
+      return _client.get(uri, headers: headers).timeout(const Duration(seconds: 30));
     }
 
     var idToken = await user.getIdToken();
@@ -87,6 +88,12 @@ class PaperPlaneApi {
           response = await sendWithToken(idToken);
         }
       }
+    } on TimeoutException {
+      throw const PaperPlaneApiException(
+        'REQUEST_TIMEOUT',
+        'O servidor demorou demasiado tempo a responder. Confirma o estado do avião antes de tentares enviá-lo outra vez.',
+        statusCode: 408,
+      );
     } catch (error) {
       if (error is PaperPlaneApiException) rethrow;
       throw const PaperPlaneApiException('NETWORK_ERROR', 'Não foi possível contactar o servidor. Verifica a ligação à internet.');
@@ -163,6 +170,13 @@ class PaperPlaneApi {
       _request('/v1/account/export');
 
   Future<Map<String, dynamic>> getProfile() => _request('/v1/profile');
+
+  Future<Map<String, dynamic>> updateRandomMailPreference(bool enabled) =>
+      _request(
+        '/v1/profile/preferences',
+        method: 'POST',
+        body: {'acceptRandomMail': enabled},
+      );
 
 
   Future<Map<String, dynamic>> uploadProfileAvatar(String filePath) async {
