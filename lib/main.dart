@@ -4573,10 +4573,19 @@ class _LetterScreenState extends State<LetterScreen> {
             const SizedBox(height: 10),
           ] else
             const GlassPanel(child: PlaneText('O remetente desativou as respostas para esta carta.', style: TextStyle(color: Colors.white70))),
-          SoftButton(
-            label: _hearted ? 'Coração enviado' : 'Enviar coração',
-            icon: _hearted ? Icons.favorite : Icons.favorite_border,
-            onPressed: _busy || _hearted ? () {} : _sendHeart,
+          TweenAnimationBuilder<double>(
+            tween: Tween<double>(begin: 1, end: _hearted ? 1.035 : 1),
+            duration: const Duration(milliseconds: 360),
+            curve: Curves.elasticOut,
+            builder: (context, scale, child) => Transform.scale(
+              scale: scale,
+              child: child,
+            ),
+            child: SoftButton(
+              label: _hearted ? 'Coração enviado' : 'Enviar coração',
+              icon: _hearted ? Icons.favorite : Icons.favorite_border,
+              onPressed: _busy || _hearted ? null : _sendHeart,
+            ),
           ),
           const SizedBox(height: 8),
           Center(child: TextButton.icon(onPressed: _report, icon: const Icon(Icons.shield_outlined, color: Colors.white54), label: const PlaneText('Denunciar mensagem', style: TextStyle(color: Colors.white54)))),
