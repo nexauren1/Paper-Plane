@@ -5,10 +5,10 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
-const ink = Color(0xFF071225);
-const panel = Color(0xFF10213A);
-const gold = Color(0xFFF0CE7C);
-const goldLight = Color(0xFFFFE7A8);
+const ink = Color(0xFF061227);
+const panel = Color(0xFF102746);
+const gold = Color(0xFF388BFF);
+const goldLight = Color(0xFF7DE7FF);
 const danger = Color(0xFFFF7373);
 const apiBase = String.fromEnvironment('ADMIN_API_BASE_URL',
   defaultValue: 'https://paper-plane.nexaurenstore.workers.dev');
@@ -47,6 +47,17 @@ class AdminApp extends StatelessWidget {
       scaffoldBackgroundColor: ink,
       colorScheme: ColorScheme.fromSeed(seedColor: gold, brightness: Brightness.dark),
       cardColor: panel,
+      appBarTheme: const AppBarTheme(
+        backgroundColor: ink,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: panel,
+        indicatorColor: gold.withOpacity(0.18),
+        elevation: 0,
+      ),
     ),
     home: const AuthGate(),
   );
@@ -290,6 +301,10 @@ class _AdminShellState extends State<AdminShell> {
           ]),
         body: IndexedStack(index: selected, children: pages),
         bottomNavigationBar: NavigationBar(
+          backgroundColor: panel,
+          indicatorColor: gold.withOpacity(0.18),
+          elevation: 0,
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
           selectedIndex: selected,
           onDestinationSelected: (v) => setState(() => selected = v),
           destinations: destinations),
@@ -334,7 +349,9 @@ class _DashboardPageState extends State<DashboardPage> {
               Metric(label: 'Contas ativas', value: show(users['active'], '0'), icon: Icons.people),
               Metric(label: 'Suspensas', value: show(users['suspended'], '0'), icon: Icons.person_off),
               Metric(label: 'Aviões entregues', value: show(planes['delivered'], '0'), icon: Icons.mark_email_read),
-              Metric(label: 'Em voo / fila', value: show(planes['in_flight'], '0'), icon: Icons.flight),
+              Metric(label: 'Na fila', value: show(planes['queued'], '0'), icon: Icons.hourglass_top_rounded),
+              Metric(label: 'Em voo', value: show(planes['flying'], '0'), icon: Icons.flight_takeoff_rounded),
+              Metric(label: 'Fila há +10 min', value: show(planes['queued_over_10m'], '0'), icon: Icons.warning_amber_rounded),
               Metric(label: 'Denúncias abertas', value: show(mapOf(data['openReports'])['total'], '0'), icon: Icons.flag),
               Metric(label: 'Em revisão', value: show(mapOf(data['pendingReview'])['total'], '0'), icon: Icons.fact_check),
               Metric(label: 'Suporte aberto', value: show(mapOf(data['openSupport'])['total'], '0'), icon: Icons.support_agent),
@@ -855,14 +872,33 @@ class Metric extends StatelessWidget {
   final String label, value;
   final IconData icon;
   @override
-  Widget build(BuildContext context) => Card(child: Padding(padding: const EdgeInsets.all(13), child: Column(
-    crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween,
-    children: [
-      Icon(icon, color: goldLight),
-      Text(value, style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w900)),
-      Text(label, style: const TextStyle(color: Colors.white60, fontSize: 11)),
-    ],
-  )));
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(15),
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [panel, const Color(0xFF0B1A35)],
+      ),
+      borderRadius: BorderRadius.circular(19),
+      border: Border.all(color: gold.withOpacity(0.20)),
+      boxShadow: [BoxShadow(color: gold.withOpacity(0.06), blurRadius: 18, offset: const Offset(0, 7))],
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(color: gold.withOpacity(0.14), borderRadius: BorderRadius.circular(12)),
+          child: Icon(icon, color: goldLight, size: 20),
+        ),
+        Text(value, style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w900, letterSpacing: -0.6)),
+        Text(label, style: const TextStyle(color: Colors.white60, fontSize: 11)),
+      ],
+    ),
+  );
 }
 
 class DetailLine extends StatelessWidget {
