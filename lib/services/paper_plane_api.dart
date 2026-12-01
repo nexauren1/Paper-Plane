@@ -171,6 +171,13 @@ class PaperPlaneApi {
 
   Future<Map<String, dynamic>> getProfile() => _request('/v1/profile');
 
+  Future<Map<String, dynamic>> updateRandomMailPreference(bool enabled) =>
+      _request(
+        '/v1/profile/preferences',
+        method: 'POST',
+        body: {'acceptRandomMail': enabled},
+      );
+
 
   Future<Map<String, dynamic>> uploadProfileAvatar(String filePath) async {
     if (!FirebaseRuntime.isInitialized) {
