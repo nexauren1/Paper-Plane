@@ -237,6 +237,88 @@ describe("Paper Plane Admin API integration", () => {
     expect(popular.data.items.some((item: any) => item.id === "open-sky-public")).toBe(true);
   });
 
+  it("completes a private paper-plane journey with delivery, heart and reply", async () => {
+    await seedUser("journey-author", "CODE-JOURNEY-AUTHOR", "Journey Author");
+    await seedUser("journey-reader", "CODE-JOURNEY-READER", "Journey Reader");
+
+    const launched = await api("journey-author", "POST", "/v1/airplanes", {
+      message: "Uma carta de teste para atravessar o céu.",
+      language: "pt",
+      mood: "Esperança",
+      visibility: "RANDOM",
+      destinationCountry: null,
+      allowReply: true,
+      planeModel: "DART",
+    });
+    expect(launched.status).toBe(201);
+    const airplaneId = launched.data.airplane?.id as string;
+    expect(airplaneId).toBeTruthy();
+
+    const storedPlane = await DB.prepare(
+      "SELECT sender_uid, recipient_uid, status, audience FROM airplanes WHERE id = ?",
+    ).bind(airplaneId).first<{
+      sender_uid: string; recipient_uid: string | null; status: string; audience: string;
+    }>();
+    expect(storedPlane?.sender_uid).toBe("journey-author");
+    expect(storedPlane?.audience).toBe("RANDOM");
+    expect(storedPlane?.recipient_uid).toBeTruthy();
+    expect(storedPlane?.status).toBe("FLYING");
+
+    // The integration test controls the clock: advance the queued flight to its
+    // delivered state, then exercise the same authenticated inbox route used by
+    // the Android client.
+    const recipientUid = storedPlane!.recipient_uid!;
+    const deliveredAt = new Date().toISOString();
+    await DB.prepare(
+      "UPDATE airplanes SET status = 'DELIVERED', delivered_at = ?, expires_at = ? WHERE id = ?",
+    ).bind(deliveredAt, new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), airplaneId).run();
+    await DB.prepare(
+      "INSERT OR IGNORE INTO inbox(airplane_id, recipient_uid) VALUES (?, ?)",
+    ).bind(airplaneId, recipientUid).run();
+
+    const opened = await api(recipientUid, "GET", "/v1/inbox/" + airplaneId);
+    expect(opened.status).toBe(200);
+    expect(opened.data.airplane?.id).toBe(airplaneId);
+    expect(opened.data.airplane?.status).toBe("READ");
+
+    const heart = await api(recipientUid, "POST", "/v1/airplanes/" + airplaneId + "/heart");
+    expect(heart.status).toBe(200);
+    expect(heart.data.hearted).toBe(true);
+    const heartRecord = await DB.prepare(
+      "SELECT 1 AS found FROM airplane_hearts WHERE airplane_id = ? AND uid = ?",
+    ).bind(airplaneId, recipientUid).first();
+    expect(heartRecord).not.toBeNull();
+
+    const duplicateHeart = await api(recipientUid, "POST", "/v1/airplanes/" + airplaneId + "/heart");
+    expect(duplicateHeart.status).toBe(200);
+    expect(duplicateHeart.data.alreadySent).toBe(true);
+
+    const reply = await api(recipientUid, "POST", "/v1/airplanes/" + airplaneId + "/reply", {
+      message: "Recebi a tua carta. Obrigado por a enviares!",
+      language: "pt",
+      allowReply: true,
+      planeModel: "GLIDER",
+    });
+    expect(reply.status).toBe(201);
+    const replyId = reply.data.airplane?.id as string;
+    expect(replyId).toBeTruthy();
+
+    const storedReply = await DB.prepare(
+      "SELECT sender_uid, recipient_uid, reply_to_id, status FROM airplanes WHERE id = ?",
+    ).bind(replyId).first<{
+      sender_uid: string; recipient_uid: string | null; reply_to_id: string | null; status: string;
+    }>();
+    expect(storedReply?.sender_uid).toBe(recipientUid);
+    expect(storedReply?.recipient_uid).toBe("journey-author");
+    expect(storedReply?.reply_to_id).toBe(airplaneId);
+    expect(storedReply?.status).toBe("FLYING");
+
+    const originalAfterReply = await DB.prepare(
+      "SELECT status FROM airplanes WHERE id = ?",
+    ).bind(airplaneId).first<{ status: string }>();
+    expect(originalAfterReply?.status).toBe("RESPONDED");
+  });
+
   it("validates authentication and executes every Admin operation against local D1", async () => {
     const unauthenticated = await api(null, "GET", "/v1/admin/dashboard");
     expect(unauthenticated.status).toBe(401);
