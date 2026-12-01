@@ -50,7 +50,7 @@ The profile form asks users to declare their full date of birth. The Worker vali
 
 For data minimization, the Worker does not retain the full date of birth. D1 keeps the birth year, the derived declared age group, and the time of declaration. Users must be at least 13 according to the date they enter. A declared date is not proof of age or identity and can be inaccurate or deliberately false.
 
-Random and direct matching only pair users in the same declared age group. The server also enforces account status, profile completion, consent, blocks, and open reports. This separation is a basic risk-reduction measure, not a guarantee that a user is who they say they are or that contact is safe.
+Random mail is an explicit opt-in: it is disabled for new and existing accounts until the pilot enables it in Safety & Privacy after completing a profile. Admins can disable reception for safety reasons, but cannot enable it on a pilot's behalf. Random and direct matching only pair users in the same declared age group. The server also enforces account status, profile completion, blocks, and open reports. This separation is a basic risk-reduction measure, not a guarantee that a user is who they say they are or that contact is safe.
 
 Moderation, reporting, blocking, rate limits, human review, transparent community rules, and careful handling of reports remain essential. Do not use AI to infer a person's age from appearance, voice, writing style, or other speculative signals. Any account-risk signals should be treated as review cues, not proof of lying.
 
