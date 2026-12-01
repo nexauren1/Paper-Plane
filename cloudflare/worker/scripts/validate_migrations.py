@@ -17,6 +17,18 @@ def seed_user(uid: str):
 seed_user("pilot-a")
 seed_user("pilot-b")
 
+assert DB.execute(
+    "SELECT accept_random_mail FROM users WHERE uid = 'pilot-a'"
+).fetchone()[0] == 0, "New pilots must not receive random mail before opting in"
+
+# Existing accounts must be opted out by the consent migration until they choose otherwise.
+seed_user("legacy-random-mail")
+DB.execute("UPDATE users SET accept_random_mail = 1 WHERE uid = 'legacy-random-mail'")
+DB.executescript((ROOT / "migrations" / "0018_random_mail_opt_in.sql").read_text(encoding="utf-8"))
+assert DB.execute(
+    "SELECT accept_random_mail FROM users WHERE uid = 'legacy-random-mail'"
+).fetchone()[0] == 0, "Existing pilots must be opted out until they consent"
+
 # The photo column remains only as a nullable compatibility field; the application clears it.
 DB.execute("UPDATE users SET avatar_url = ? WHERE uid = 'pilot-a'", ("https://example.invalid/old-profile.png",))
 DB.executescript((ROOT / "migrations" / "0015_remove_profile_photos.sql").read_text(encoding="utf-8"))
@@ -161,7 +173,7 @@ for uid, country, declared_band in [
     ("recipient-minor", "ZA", "UNDER_18"),
 ]:
     DB.execute(
-        "UPDATE users SET country_code = ?, profile_completed = 1, declared_age_band = ? WHERE uid = ?",
+        "UPDATE users SET country_code = ?, profile_completed = 1, declared_age_band = ?, accept_random_mail = 1 WHERE uid = ?",
         (country, declared_band, uid),
     )
 
