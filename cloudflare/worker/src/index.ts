@@ -2735,9 +2735,14 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   if (method === "GET" && path.startsWith("/v1/inbox/")) {
     const airplaneId = path.split("/").at(-1)!;
     const plane = await env.DB.prepare(
-      `SELECT a.* FROM inbox i JOIN airplanes a ON a.id = i.airplane_id
+      `SELECT a.*,
+              CASE WHEN EXISTS (
+                SELECT 1 FROM airplane_hearts h
+                WHERE h.airplane_id = a.id AND h.uid = ?
+              ) THEN 1 ELSE 0 END AS hearted_by_me
+       FROM inbox i JOIN airplanes a ON a.id = i.airplane_id
        WHERE i.recipient_uid = ? AND a.id = ? LIMIT 1`,
-    ).bind(uid, airplaneId).first<Record<string, unknown>>();
+    ).bind(uid, uid, airplaneId).first<Record<string, unknown>>();
     if (!plane) return json({ error: "NOT_FOUND" }, 404);
     if (plane.status === "DELIVERED") {
       const now = isoNow();
