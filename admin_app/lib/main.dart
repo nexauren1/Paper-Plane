@@ -427,19 +427,25 @@ class _AccountsPageState extends State<AccountsPage> {
             DetailLine('País', show(user['country_code'])),
             DetailLine('Grupo declarado', show(user['declared_age_band'])),
             DetailLine('Estado', show(user['status'])),
+            DetailLine(
+              'Receção aleatória',
+              user['accept_random_mail'] == 1 ? 'Ativada pelo piloto' : 'Desativada',
+            ),
             DetailLine('Enviados', show(mapOf(data['sent'])['total'], '0')),
             DetailLine('Recebidos', show(mapOf(data['received'])['total'], '0')),
             DetailLine('Denúncias abertas', show(mapOf(data['openReports'])['total'], '0')),
             DetailLine('Dispositivos', show(mapOf(data['deviceCount'])['total'], '0')),
             const SizedBox(height: 10),
-            const Text('Suspender bloqueia o acesso; desativar aleatório retira a conta da correspondência.', style: TextStyle(color: Colors.white60, fontSize: 12)),
+            const Text(
+              'Suspender bloqueia o acesso; desativar aleatório retira a conta da correspondência. Só o próprio piloto pode voltar a ativar esta opção.',
+              style: TextStyle(color: Colors.white60, fontSize: 12),
+            ),
           ])),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Fechar')),
           TextButton(onPressed: () { Navigator.pop(ctx); action(uid, active ? 'suspend' : 'activate'); },
             child: Text(active ? 'Suspender' : 'Reativar', style: TextStyle(color: active ? danger : goldLight))),
           TextButton(onPressed: () { Navigator.pop(ctx); action(uid, 'disable_random'); }, child: const Text('Desativar aleatório')),
-          TextButton(onPressed: () { Navigator.pop(ctx); action(uid, 'enable_random'); }, child: const Text('Ativar aleatório')),
         ]));
     } catch (e) { toast(e.toString()); }
   }
