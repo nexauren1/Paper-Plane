@@ -1584,7 +1584,14 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   if (method === "GET" && path === "/v1/admin/dashboard") {
     const [users, planes, reports, reviews, support, devices] = await Promise.all([
       env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'ACTIVE' THEN 1 ELSE 0 END) AS active, SUM(CASE WHEN status = 'SUSPENDED' THEN 1 ELSE 0 END) AS suspended FROM users").first(),
-      env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'DELIVERED' THEN 1 ELSE 0 END) AS delivered, SUM(CASE WHEN status IN ('QUEUED','FLYING') THEN 1 ELSE 0 END) AS in_flight FROM airplanes").first(),
+      env.DB.prepare(`SELECT COUNT(*) AS total,
+        SUM(CASE WHEN status = 'DELIVERED' THEN 1 ELSE 0 END) AS delivered,
+        SUM(CASE WHEN status = 'QUEUED' THEN 1 ELSE 0 END) AS queued,
+        SUM(CASE WHEN status = 'FLYING' THEN 1 ELSE 0 END) AS flying,
+        SUM(CASE WHEN status IN ('QUEUED','FLYING') THEN 1 ELSE 0 END) AS in_flight,
+        SUM(CASE WHEN status = 'QUEUED' AND created_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 minutes') THEN 1 ELSE 0 END) AS queued_over_10m,
+        (SELECT MIN(created_at) FROM airplanes WHERE status = 'QUEUED') AS oldest_queued_at
+        FROM airplanes`).first(),
       env.DB.prepare("SELECT COUNT(*) AS total FROM reports WHERE status IN ('OPEN','IN_REVIEW')").first(),
       env.DB.prepare("SELECT (SELECT COUNT(*) FROM airplanes WHERE status = 'HELD_REVIEW') + (SELECT COUNT(*) FROM public_replies WHERE moderation_state = 'REVIEW') AS total").first(),
       env.DB.prepare("SELECT COUNT(*) AS total FROM support_tickets WHERE status IN ('OPEN','IN_REVIEW')").first(),
