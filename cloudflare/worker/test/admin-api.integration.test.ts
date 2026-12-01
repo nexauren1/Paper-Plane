@@ -197,6 +197,46 @@ describe("Paper Plane Admin API integration", () => {
     vi.unstubAllGlobals();
   });
 
+  it("requires each pilot to opt in before receiving random paper planes", async () => {
+    const bootstrap = await api("fresh-random-mail-pilot", "POST", "/v1/users/bootstrap");
+    expect(bootstrap.status).toBe(200);
+    expect(bootstrap.data.pilot?.accept_random_mail).toBe(0);
+
+    const incompleteProfile = await api(
+      "fresh-random-mail-pilot",
+      "POST",
+      "/v1/profile/preferences",
+      { acceptRandomMail: true },
+    );
+    expect(incompleteProfile.status).toBe(409);
+    expect(incompleteProfile.data.error).toBe("PROFILE_SETUP_REQUIRED");
+
+    await DB.prepare(
+      "UPDATE users SET declared_age_band = 'UNDER_18', age_declaration_at = ?, birth_year = 2010, country_code = 'MZ', profile_completed = 1 WHERE uid = ?",
+    ).bind(new Date().toISOString(), "fresh-random-mail-pilot").run();
+
+    const enabled = await api(
+      "fresh-random-mail-pilot",
+      "POST",
+      "/v1/profile/preferences",
+      { acceptRandomMail: true },
+    );
+    expect(enabled.status).toBe(200);
+    expect(enabled.data.accept_random_mail).toBe(1);
+
+    const profile = await api("fresh-random-mail-pilot", "GET", "/v1/profile");
+    expect(profile.data.pilot?.accept_random_mail).toBe(1);
+
+    const disabled = await api(
+      "fresh-random-mail-pilot",
+      "POST",
+      "/v1/profile/preferences",
+      { acceptRandomMail: false },
+    );
+    expect(disabled.status).toBe(200);
+    expect(disabled.data.accept_random_mail).toBe(0);
+  });
+
   it("serves long Open Sky conversations, friend feeds and reversible reactions", async () => {
     const following = await api("sky-reader", "GET", "/v1/open-sky?feed=FOLLOWING");
     expect(following.status).toBe(200);
