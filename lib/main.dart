@@ -4589,7 +4589,7 @@ class _LetterScreenState extends State<LetterScreen> {
             child: SoftButton(
               label: _hearted ? 'Coração enviado' : 'Enviar coração',
               icon: _hearted ? Icons.favorite : Icons.favorite_border,
-              onPressed: _busy || _hearted ? null : _sendHeart,
+              onPressed: _busy || _hearted ? null : () { _sendHeart(); },
             ),
           ),
           const SizedBox(height: 8),
