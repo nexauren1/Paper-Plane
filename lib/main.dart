@@ -570,18 +570,62 @@ class ScreenFrame extends StatelessWidget {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(7, 7, 13, 9),
-                child: Row(
-                  children: [
-                    IconButton(
-                      onPressed: () => Navigator.maybePop(context),
-                      icon: const Icon(Icons.arrow_back_ios_new_rounded, color: ppGoldBright, size: 20),
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xE51A3B65), Color(0xCC091A34)],
                     ),
-                    Expanded(
-                      child: PlaneText(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-                    ),
-                    SizedBox(width: 44, child: action ?? const SizedBox.shrink()),
-                  ],
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: ppBlueLight.withOpacity(0.22)),
+                    boxShadow: [
+                      BoxShadow(
+                        color: ppBlue.withOpacity(0.13),
+                        blurRadius: 20,
+                        offset: const Offset(0, 7),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: PaperPlaneLocale.translate('Voltar'),
+                        onPressed: () => Navigator.maybePop(context),
+                        icon: const Icon(Icons.arrow_back_ios_new_rounded, color: ppBlueLight, size: 19),
+                      ),
+                      Expanded(
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 260),
+                          switchInCurve: Curves.easeOutCubic,
+                          switchOutCurve: Curves.easeInCubic,
+                          transitionBuilder: (child, animation) => FadeTransition(
+                            opacity: animation,
+                            child: SlideTransition(
+                              position: Tween<Offset>(
+                                begin: const Offset(0, 0.12),
+                                end: Offset.zero,
+                              ).animate(animation),
+                              child: child,
+                            ),
+                          ),
+                          child: PlaneText(
+                            title,
+                            key: ValueKey<String>(title),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.1,
+                            ),
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: 44, child: action ?? const SizedBox.shrink()),
+                    ],
+                  ),
                 ),
               ),
               Expanded(child: child),
