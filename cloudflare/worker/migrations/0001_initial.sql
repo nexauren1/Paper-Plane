@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS users (
   age_band TEXT NOT NULL DEFAULT 'UNVERIFIED' CHECK (age_band IN ('UNVERIFIED','UNDER_18','ADULT')),
   age_verified INTEGER NOT NULL DEFAULT 0 CHECK (age_verified IN (0,1)),
   age_verified_at TEXT,
-  accept_random_mail INTEGER NOT NULL DEFAULT 1 CHECK (accept_random_mail IN (0,1)),
+  accept_random_mail INTEGER NOT NULL DEFAULT 0 CHECK (accept_random_mail IN (0,1)),
   push_enabled INTEGER NOT NULL DEFAULT 1 CHECK (push_enabled IN (0,1)),
   last_received_at TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
