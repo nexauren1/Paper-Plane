@@ -427,7 +427,14 @@ describe("Paper Plane Admin API integration", () => {
     expect(activated.status).toBe(200);
     expect(activated.data.status).toBe("ACTIVE");
     expect((await api(ADMIN_UID, "POST", "/v1/admin/users/target-test", { action: "disable_random" })).status).toBe(200);
-    expect((await api(ADMIN_UID, "POST", "/v1/admin/users/target-test", { action: "enable_random" })).status).toBe(200);
+    const adminCannotEnableRandom = await api(
+      ADMIN_UID,
+      "POST",
+      "/v1/admin/users/target-test",
+      { action: "enable_random" },
+    );
+    expect(adminCannotEnableRandom.status).toBe(409);
+    expect(adminCannotEnableRandom.data.error).toBe("PILOT_CONSENT_REQUIRED");
 
     const blocks = await api(ADMIN_UID, "GET", "/v1/admin/blocks");
     expect(blocks.status).toBe(200);
