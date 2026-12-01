@@ -318,7 +318,7 @@ async function bootstrap(uid: string, env: Env) {
   if (existing) return existing;
   const pilotCode = `PP-${crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
   await env.DB.prepare(
-    "INSERT OR IGNORE INTO users (uid, pilot_code, pilot_name, profile_completed, push_enabled) VALUES (?, ?, 'Piloto', 0, 0)",
+    "INSERT OR IGNORE INTO users (uid, pilot_code, pilot_name, profile_completed, push_enabled, accept_random_mail) VALUES (?, ?, 'Piloto', 0, 0, 0)",
   ).bind(uid, pilotCode).run();
   return requireUser(uid, env);
 }
@@ -2413,6 +2413,27 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
         planeModel: firstFlight.plane_model,
       } : null,
     });
+  }
+
+  if (method === "POST" && path === "/v1/profile/preferences") {
+    const user = await requireUser(uid, env);
+    if (!user) return json({ error: "PILOT_NOT_INITIALIZED" }, 409);
+    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+    if (!body || typeof body.acceptRandomMail !== "boolean") {
+      return json({ error: "INVALID_PREFERENCE", message: "Choose whether to receive random paper planes." }, 400);
+    }
+    if (body.acceptRandomMail && (
+      user.profile_completed !== 1 ||
+      !user.country_code ||
+      !["UNDER_18", "ADULT"].includes(user.declared_age_band)
+    )) {
+      return json({ error: "PROFILE_SETUP_REQUIRED", message: "Complete your pilot profile before enabling random mail." }, 409);
+    }
+    const acceptRandomMail = body.acceptRandomMail ? 1 : 0;
+    await env.DB.prepare(
+      "UPDATE users SET accept_random_mail = ?, updated_at = ? WHERE uid = ?",
+    ).bind(acceptRandomMail, isoNow(), uid).run();
+    return json({ ok: true, accept_random_mail: acceptRandomMail });
   }
 
   if (method === "GET" && path === "/v1/atlas") {
