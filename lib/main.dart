@@ -4420,6 +4420,13 @@ class _LetterScreenState extends State<LetterScreen> {
   bool _hearted = false;
 
   @override
+  void initState() {
+    super.initState();
+    final savedHeart = widget.airplane['hearted_by_me'];
+    _hearted = savedHeart == 1 || savedHeart == true;
+  }
+
+  @override
   void dispose() {
     _reply.dispose();
     super.dispose();
