@@ -6376,8 +6376,105 @@ class _SettingsScreenState extends State<SettingsScreen> {
 }
 
 
-class SafetyScreen extends StatelessWidget {
+class SafetyScreen extends StatefulWidget {
   const SafetyScreen({super.key});
+
+  @override
+  State<SafetyScreen> createState() => _SafetyScreenState();
+}
+
+class _SafetyScreenState extends State<SafetyScreen> {
+  bool _loading = true;
+  bool _saving = false;
+  bool _acceptRandomMail = false;
+  String? _loadError;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPreference();
+  }
+
+  Future<void> _loadPreference() async {
+    try {
+      final result = await PaperPlaneApi.instance.getProfile();
+      final pilot = result['pilot'] as Map<String, dynamic>? ?? const {};
+      if (!mounted) return;
+      setState(() {
+        final value = pilot['accept_random_mail'];
+        _acceptRandomMail = value == 1 || value == true;
+        _loading = false;
+        _loadError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = error is PaperPlaneApiException
+            ? error.message
+            : 'Não foi possível carregar as definições de segurança.';
+      });
+    }
+  }
+
+  Future<void> _setRandomMail(bool enabled) async {
+    if (_saving) return;
+    if (enabled) {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: const Color(0xFF10213E),
+          title: const PlaneText('Ativar aviões aleatórios?'),
+          content: const PlaneText(
+            'Outros pilotos elegíveis poderão enviar-te cartas. A correspondência usa a faixa etária declarada no perfil, mas essa declaração não confirma a idade nem a identidade. Podes desligar esta opção a qualquer momento.',
+            style: TextStyle(color: Colors.white70, height: 1.45),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const PlaneText('Agora não'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              style: FilledButton.styleFrom(backgroundColor: ppBlue),
+              child: const PlaneText('Ativar receção'),
+            ),
+          ],
+        ),
+      );
+      if (accepted != true || !mounted) return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      final result = await PaperPlaneApi.instance.updateRandomMailPreference(enabled);
+      if (!mounted) return;
+      final saved = result['accept_random_mail'] == 1 ||
+          result['accept_random_mail'] == true;
+      setState(() {
+        _acceptRandomMail = saved;
+        _loadError = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: PlaneText(saved
+              ? 'Receção de aviões aleatórios ativada.'
+              : 'Receção de aviões aleatórios desativada.'),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: PlaneText(error is PaperPlaneApiException
+              ? error.message
+              : 'Não foi possível guardar esta definição.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -6385,8 +6482,8 @@ class SafetyScreen extends StatelessWidget {
       title: 'Segurança e privacidade',
       child: ListView(
         padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
-        children: const [
-          GlassPanel(
+        children: [
+          const GlassPanel(
             highlight: true,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Icon(Icons.shield_moon_outlined, color: ppGoldBright, size: 38),
@@ -6399,8 +6496,63 @@ class SafetyScreen extends StatelessWidget {
               ),
             ]),
           ),
-          SectionTitle('Controlos reais'),
+          const SizedBox(height: 12),
           GlassPanel(
+            highlight: true,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                const Icon(Icons.mark_email_unread_outlined, color: ppBlueLight, size: 26),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: PlaneText(
+                    'Receber aviões aleatórios',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900),
+                  ),
+                ),
+                if (_saving)
+                  const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: ppBlueLight),
+                  )
+                else if (_loading)
+                  const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: ppBlueLight),
+                  )
+                else
+                  Switch.adaptive(
+                    value: _acceptRandomMail,
+                    onChanged: _setRandomMail,
+                    activeColor: ppBlueLight,
+                  ),
+              ]),
+              const SizedBox(height: 6),
+              const PlaneText(
+                'Desligado por defeito. Quando ativares, poderás receber cartas de outros pilotos elegíveis. Podes voltar a desligar quando quiseres.',
+                style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.45),
+              ),
+              if (_loadError != null) ...[
+                const SizedBox(height: 10),
+                PlaneText(_loadError!, style: const TextStyle(color: Colors.orangeAccent, fontSize: 12)),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: _loading ? null : () {
+                      setState(() => _loading = true);
+                      _loadPreference();
+                    },
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const PlaneText('Tentar novamente'),
+                  ),
+                ),
+              ],
+            ]),
+          ),
+          const SizedBox(height: 14),
+          const SectionTitle('Controlos reais'),
+          const GlassPanel(
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Icon(Icons.flag_outlined, color: ppGoldBright),
               SizedBox(width: 12),
@@ -6411,8 +6563,8 @@ class SafetyScreen extends StatelessWidget {
               ])),
             ]),
           ),
-          SizedBox(height: 10),
-          GlassPanel(
+          const SizedBox(height: 10),
+          const GlassPanel(
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Icon(Icons.block_rounded, color: ppGoldBright),
               SizedBox(width: 12),
@@ -6423,8 +6575,8 @@ class SafetyScreen extends StatelessWidget {
               ])),
             ]),
           ),
-          SizedBox(height: 10),
-          GlassPanel(
+          const SizedBox(height: 10),
+          const GlassPanel(
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Icon(Icons.visibility_off_outlined, color: ppGoldBright),
               SizedBox(width: 12),
@@ -6435,8 +6587,8 @@ class SafetyScreen extends StatelessWidget {
               ])),
             ]),
           ),
-          SizedBox(height: 14),
-          PlaneText(
+          const SizedBox(height: 14),
+          const PlaneText(
             'Não partilhes morada, contactos, palavras-passe, escola ou outros dados pessoais com desconhecidos. Se uma carta te fizer sentir desconfortável, não respondas: denuncia e bloqueia.',
             textAlign: TextAlign.center,
             style: TextStyle(color: Colors.white54, fontSize: 11, height: 1.45),
