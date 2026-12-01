@@ -241,6 +241,34 @@ describe("Paper Plane Admin API integration", () => {
     await seedUser("journey-author", "CODE-JOURNEY-AUTHOR", "Journey Author");
     await seedUser("journey-reader", "CODE-JOURNEY-READER", "Journey Reader");
 
+    const publicPost = await api("journey-author", "POST", "/v1/airplanes", {
+      message: "Uma mensagem pública para o teste do Open Sky.",
+      language: "pt",
+      mood: "Inspiração",
+      visibility: "PUBLIC",
+      destinationCountry: null,
+      allowReply: true,
+      planeModel: "SWALLOW",
+    });
+    expect(publicPost.status).toBe(201);
+    const publicPlaneId = publicPost.data.airplane?.id as string;
+    const publicRecord = await DB.prepare(
+      "SELECT audience, status, moderation_state FROM airplanes WHERE id = ?",
+    ).bind(publicPlaneId).first<{ audience: string; status: string; moderation_state: string }>();
+    expect(publicRecord?.audience).toBe("PUBLIC");
+    expect(publicRecord?.status).toBe("DELIVERED");
+    expect(publicRecord?.moderation_state).toBe("SAFE");
+    const publicListing = await DB.prepare(
+      "SELECT 1 AS found FROM public_sky WHERE airplane_id = ?",
+    ).bind(publicPlaneId).first();
+    expect(publicListing).not.toBeNull();
+
+    const publicReply = await api("journey-reader", "POST", "/v1/open-sky/" + publicPlaneId + "/replies", {
+      message: "Uma resposta pública para confirmar o diálogo.",
+    });
+    expect(publicReply.status).toBe(201);
+    expect(publicReply.data.status).toBe("PUBLISHED");
+
     const launched = await api("journey-author", "POST", "/v1/airplanes", {
       message: "Uma carta de teste para atravessar o céu.",
       language: "pt",
