@@ -1622,7 +1622,8 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     const targetUid = adminUserMatch[1];
     const user = await env.DB.prepare(
       `SELECT uid, pilot_code, pilot_name, pilot_handle, avatar_url, country_code,
-              declared_age_band, age_declaration_at, status, profile_completed, push_enabled, created_at, updated_at
+              declared_age_band, age_declaration_at, status, profile_completed, push_enabled,
+              accept_random_mail, created_at, updated_at
        FROM users WHERE uid = ? LIMIT 1`,
     ).bind(targetUid).first();
     if (!user) return json({ error: "USER_NOT_FOUND" }, 404);
@@ -1653,7 +1654,10 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     } else if (action === "disable_random") {
       await env.DB.prepare("UPDATE users SET accept_random_mail = 0, updated_at = ? WHERE uid = ?").bind(isoNow(), targetUid).run();
     } else if (action === "enable_random") {
-      await env.DB.prepare("UPDATE users SET accept_random_mail = 1, updated_at = ? WHERE uid = ? AND status = 'ACTIVE'").bind(isoNow(), targetUid).run();
+      return json({
+        error: "PILOT_CONSENT_REQUIRED",
+        message: "Only the pilot can enable random mail from the Safety settings.",
+      }, 409);
     } else {
       return json({ error: "INVALID_ACTION" }, 400);
     }
