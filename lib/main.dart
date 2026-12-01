@@ -515,7 +515,7 @@ class GoldButton extends StatelessWidget {
 class SoftButton extends StatelessWidget {
   const SoftButton({super.key, required this.label, required this.onPressed, this.icon});
   final String label;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final IconData? icon;
 
   @override
