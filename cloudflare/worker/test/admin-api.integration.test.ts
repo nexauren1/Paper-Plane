@@ -293,6 +293,10 @@ describe("Paper Plane Admin API integration", () => {
     expect(duplicateHeart.status).toBe(200);
     expect(duplicateHeart.data.alreadySent).toBe(true);
 
+    const reopened = await api(recipientUid, "GET", "/v1/inbox/" + airplaneId);
+    expect(reopened.status).toBe(200);
+    expect(reopened.data.airplane?.hearted_by_me).toBe(1);
+
     const reply = await api(recipientUid, "POST", "/v1/airplanes/" + airplaneId + "/reply", {
       message: "Recebi a tua carta. Obrigado por a enviares!",
       language: "pt",
