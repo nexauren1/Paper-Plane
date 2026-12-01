@@ -2426,6 +2426,9 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     if (!body || typeof body.acceptRandomMail !== "boolean") {
       return json({ error: "INVALID_PREFERENCE", message: "Choose whether to receive random paper planes." }, 400);
     }
+    if (body.acceptRandomMail && user.status !== "ACTIVE") {
+      return json({ error: "ACCOUNT_INACTIVE", message: "An active account is required to receive random mail." }, 403);
+    }
     if (body.acceptRandomMail && (
       user.profile_completed !== 1 ||
       !user.country_code ||
