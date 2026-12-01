@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -70,24 +71,59 @@ class AdminApi {
   Future<Map<String, dynamic>> _send(String method, String path, [Map<String, dynamic>? body]) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) throw const AdminApiException('Sessão terminada.', 401);
-    final token = await user.getIdToken();
-    if (token == null || token.isEmpty) throw const AdminApiException('Não foi possível validar a sessão.', 401);
-    final request = http.Request(method, Uri.parse(apiBase + path));
-    request.headers.addAll({'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'});
-    if (body != null) request.body = jsonEncode(body);
-    final response = await http.Response.fromStream(await request.send());
-    final data = response.body.isEmpty ? <String, dynamic>{} : mapOf(jsonDecode(response.body));
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      final error = data['error']?.toString();
-      final message = data['message']?.toString() ??
-          (error == 'FORBIDDEN'
-              ? 'Este UID não está autorizado. Confirma a variável ADMIN_UIDS no Worker.'
-              : error == 'PUSH_PROVIDER_UNAVAILABLE'
-                  ? 'O FCM não está configurado ou está indisponível.'
-                  : 'O servidor recusou o pedido (' + response.statusCode.toString() + ').');
-      throw AdminApiException(message, response.statusCode);
+
+    Future<http.Response> send(String token) async {
+      final request = http.Request(method, Uri.parse(apiBase + path));
+      request.headers.addAll({
+        'Authorization': 'Bearer ' + token,
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      });
+      if (body != null) request.body = jsonEncode(body);
+      final streamed = await request.send().timeout(const Duration(seconds: 25));
+      return http.Response.fromStream(streamed).timeout(const Duration(seconds: 25));
     }
-    return data;
+
+    try {
+      var token = await user.getIdToken();
+      if (token == null || token.isEmpty) {
+        throw const AdminApiException('Não foi possível validar a sessão.', 401);
+      }
+      var response = await send(token);
+      if (response.statusCode == 401) {
+        final refreshed = await user.getIdToken(true);
+        if (refreshed != null && refreshed.isNotEmpty && refreshed != token) {
+          if (FirebaseAuth.instance.currentUser?.uid != user.uid) {
+            throw const AdminApiException('A conta mudou durante a operação. Entra novamente.', 401);
+          }
+          token = refreshed;
+          response = await send(token);
+        }
+      }
+      if (FirebaseAuth.instance.currentUser?.uid != user.uid) {
+        throw const AdminApiException('A conta mudou durante a operação. Entra novamente.', 401);
+      }
+
+      Map<String, dynamic> data;
+      try {
+        data = response.body.isEmpty ? <String, dynamic>{} : mapOf(jsonDecode(response.body));
+      } catch (_) {
+        data = <String, dynamic>{};
+      }
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final error = data['error']?.toString();
+        final message = data['message']?.toString() ??
+            (error == 'FORBIDDEN'
+                ? 'Este UID não está autorizado. Confirma a variável ADMIN_UIDS no Worker.'
+                : error == 'PUSH_PROVIDER_UNAVAILABLE'
+                    ? 'O FCM não está configurado ou está indisponível.'
+                    : 'O servidor recusou o pedido (' + response.statusCode.toString() + ').');
+        throw AdminApiException(message, response.statusCode);
+      }
+      return data;
+    } on TimeoutException {
+      throw const AdminApiException('O servidor demorou demasiado tempo a responder. Tenta atualizar a página.', 408);
+    }
   }
 }
 
